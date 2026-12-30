@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import Settings
 from app.contracts import ConfirmedIncidentEvent
+from app.events import EventBroker
 from app.notifications import EmailNotifier, NotificationDeliveryError, TelegramNotifier
 from app.repository import IncidentRepository
 
@@ -169,6 +170,7 @@ class IncidentEventHandler:
         report_executor: Executor,
         report_generator: ReportGenerator | None,
         cooldown_seconds: int = 0,
+        event_broker: EventBroker | None = None,
     ) -> None:
         self._repository = repository
         self._notifier = notifier
@@ -176,6 +178,7 @@ class IncidentEventHandler:
         self._report_executor = report_executor
         self._report_generator = report_generator
         self._cooldown_seconds = cooldown_seconds
+        self._event_broker = event_broker
 
     def handle(self, event: ConfirmedIncidentEvent, evidence_path: Path | None) -> None:
         inserted = self._repository.ingest_event(
@@ -186,6 +189,18 @@ class IncidentEventHandler:
         if not inserted:
             logger.info("Ignoring duplicate event %s", event.event_id)
             return
+        if self._event_broker is not None:
+            strongest = max(event.detections, key=lambda item: item.confidence)
+            self._event_broker.publish(
+                "incident_created",
+                {
+                    "incident_id": str(event.event_id),
+                    "camera_id": event.camera_id,
+                    "label": strongest.label,
+                    "confidence": strongest.confidence,
+                    "occurred_at": event.occurred_at.isoformat(),
+                },
+            )
         self._notification_executor.submit(self._send_notification, event, evidence_path)
         if self._report_generator is not None:
             self._report_executor.submit(self._generate_report, str(event.event_id))
@@ -214,12 +229,27 @@ class IncidentEventHandler:
                 self._notifier.notify(event, evidence_path)
             else:
                 self._notifier.notify(event, evidence_path, channels)
+            if self._event_broker is not None:
+                logs = self._repository.get_notification_logs(str(event.event_id))
+                latest = logs[-1] if logs else None
+                self._event_broker.publish(
+                    "notification_updated",
+                    {
+                        "incident_id": str(event.event_id),
+                        "channel": latest["channel"] if latest else "none",
+                        "status": latest["status"] if latest else "unknown",
+                    },
+                )
         except SQLAlchemyError:
             logger.exception("Could not record notification state for %s", event.event_id)
 
     def _generate_report(self, incident_id: str) -> None:
         try:
             self._report_generator.generate(incident_id)
+            if self._event_broker is not None:
+                self._event_broker.publish(
+                    "report_updated", {"incident_id": incident_id, "status": "ready"}
+                )
         except (
             OSError,
             RuntimeError,
@@ -229,6 +259,10 @@ class IncidentEventHandler:
             SQLAlchemyError,
         ):
             logger.exception("Could not generate incident report for %s", incident_id)
+            if self._event_broker is not None:
+                self._event_broker.publish(
+                    "report_updated", {"incident_id": incident_id, "status": "failed"}
+                )
 
 
 class MqttRuntime:

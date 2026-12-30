@@ -27,11 +27,24 @@ class IncidentReport(BaseModel):
     sources: list[str]
 
 
+class CitationExcerpt(BaseModel):
+    source: str
+    excerpt: str
+
+
+class _AssistantLlmOutput(BaseModel):
+    answer: str = Field(min_length=1)
+    incident_ids: list[str]
+    sources: list[str]
+    insufficient_data: bool
+
+
 class AssistantAnswer(BaseModel):
     answer: str = Field(min_length=1)
     incident_ids: list[str]
     sources: list[str]
     insufficient_data: bool
+    citations: list[CitationExcerpt] = Field(default_factory=list)
 
 
 class PeriodicReportNarrative(BaseModel):
@@ -83,10 +96,17 @@ class SafetyRetriever:
                 if stripped.startswith("# "):
                     title = stripped.lstrip("# ").strip()
                     break
+            pending_headings: list[str] = []
             for paragraph in re.split(r"\n\s*\n", text):
                 clean = paragraph.strip()
                 if not clean:
                     continue
+                if "\n" not in clean and clean.startswith("#"):
+                    pending_headings.append(clean)
+                    continue
+                if pending_headings:
+                    clean = "\n".join([*pending_headings, clean])
+                    pending_headings = []
                 while len(clean) > self._chunk_chars:
                     split_at = clean.rfind(" ", 0, self._chunk_chars)
                     split_at = split_at if split_at > 0 else self._chunk_chars
@@ -95,6 +115,10 @@ class SafetyRetriever:
                     )
                     clean = clean[split_at:].strip()
                 chunks.append({"source": path.name, "title": title, "text": clean})
+            if pending_headings and not any(c["source"] == path.name for c in chunks):
+                chunks.append(
+                    {"source": path.name, "title": title, "text": "\n".join(pending_headings)}
+                )
 
         if not chunks:
             return []
@@ -165,7 +189,7 @@ class IncidentNlpService:
         finally:
             self._local.schema = previous
 
-    def generate(self, incident_id: str) -> None:
+    def generate(self, incident_id: str, *, language: str = "en") -> None:
         incident = self._repository.get_incident(incident_id)
         if incident is None:
             raise ValueError(f"Incident not found: {incident_id}")
@@ -177,7 +201,7 @@ class IncidentNlpService:
             allowed_sources = {passage["source"] for passage in passages}
             with self._schema_context(IncidentReport, allowed_sources=allowed_sources):
                 result = self._invoke(
-                    _report_prompt(incident, passages),
+                    _report_prompt(incident, passages, language=language),
                     IncidentReport,
                 )
             if not set(result.sources).issubset(allowed_sources):
@@ -197,27 +221,47 @@ class IncidentNlpService:
             self._repository.save_report(incident_id, "failed", error=str(exc))
             raise
 
-    def answer(self, question: str) -> AssistantAnswer:
+    def answer(
+        self,
+        question: str,
+        *,
+        history: list[dict[str, str]] | None = None,
+    ) -> AssistantAnswer:
+        clean_history = _sanitize_history(history)
         incidents = self._repository.search_incidents(question, limit=100)
         if re.search(r"\b(how many|count|number of|combien|nombre)\b", question, re.IGNORECASE):
             count = self._repository.count_incidents(question)
+            is_french = bool(
+                re.search(r"\b(combien|nombre|fum[eé]e|feu)\b", question, re.IGNORECASE)
+            )
+            text = (
+                f"{count} incident(s) correspondent aux filtres demandés."
+                if is_french
+                else f"{count} incident(s) matched the requested filters."
+            )
             return AssistantAnswer(
-                answer=f"{count} incident(s) matched the requested filters.",
+                answer=text,
                 incident_ids=[row["id"] for row in incidents[:20]],
                 sources=[],
                 insufficient_data=count == 0,
+                citations=[],
             )
-        passages = self._retriever.retrieve(question)
+        retrieval_query = question
+        if clean_history and len(question.split()) <= 7:
+            prior_user = [turn["content"] for turn in clean_history if turn["role"] == "user"]
+            if prior_user:
+                retrieval_query = f"{prior_user[-1]} {question}"
+        passages = self._retriever.retrieve(retrieval_query)
         allowed_ids = {row["id"] for row in incidents}
         allowed_sources = {passage["source"] for passage in passages}
         with self._schema_context(
-            AssistantAnswer,
+            _AssistantLlmOutput,
             allowed_sources=allowed_sources,
             allowed_incident_ids=allowed_ids,
         ):
             output = self._invoke(
-                _assistant_prompt(question, incidents, passages),
-                AssistantAnswer,
+                _assistant_prompt(question, incidents, passages, history=clean_history),
+                _AssistantLlmOutput,
             )
         if not set(output.incident_ids).issubset(allowed_ids):
             raise ValueError(
@@ -225,10 +269,27 @@ class IncidentNlpService:
             )
         if not set(output.sources).issubset(allowed_sources):
             raise ValueError("Assistant response referenced an unavailable safety document")
-        return output
+        cited_set = set(output.sources)
+        citations = [
+            CitationExcerpt(source=p["source"], excerpt=p["text"][:320])
+            for p in passages
+            if p["source"] in cited_set
+        ]
+        return AssistantAnswer(
+            answer=output.answer,
+            incident_ids=output.incident_ids,
+            sources=output.sources,
+            insufficient_data=output.insufficient_data,
+            citations=citations,
+        )
 
     def generate_periodic_report(
-        self, report_id: str, period_start: datetime, period_end: datetime
+        self,
+        report_id: str,
+        period_start: datetime,
+        period_end: datetime,
+        *,
+        language: str = "en",
     ) -> PeriodicReportResult:
         report_record = self._repository.get_periodic_report(report_id)
         if report_record is None:
@@ -256,6 +317,7 @@ class IncidentNlpService:
                         smoke_count,
                         incidents[:25],
                         passages,
+                        language=language,
                     ),
                     PeriodicReportNarrative,
                 )
@@ -316,11 +378,38 @@ class IncidentNlpService:
         return output_schema.model_validate_json(_json_object(raw))
 
 
-def _report_prompt(incident: dict[str, Any], passages: list[dict[str, str]]) -> str:
+def _language_instruction(language: str) -> str:
+    if language.strip().lower() == "fr":
+        return (
+            "Write all narrative text fields in French (français). "
+            "Keep JSON field names and allowed safety source filenames exact. "
+        )
+    return "Write all narrative text fields in English. "
+
+
+def _sanitize_history(history: list[dict[str, str]] | None) -> list[dict[str, str]]:
+    if not history:
+        return []
+    cleaned: list[dict[str, str]] = []
+    for turn in history[-6:]:
+        role = str(turn.get("role", "")).strip().lower()
+        content = str(turn.get("content", "")).strip()
+        if role in {"user", "assistant"} and content:
+            cleaned.append({"role": role, "content": content[:400]})
+    return cleaned
+
+
+def _report_prompt(
+    incident: dict[str, Any],
+    passages: list[dict[str, str]],
+    *,
+    language: str = "en",
+) -> str:
     allowed_sources = sorted({passage["source"] for passage in passages})
     return (
         "Create a concise incident report as JSON with keys title, summary, observed_facts, "
         "limitations, safety_note, sources. Use only the incident record and retrieved passages. "
+        f"{_language_instruction(language)}"
         "The sources field may contain only exact filenames from the allowed safety source list; "
         "use an empty list if no safety source is used. "
         "Do not infer a cause, temperature, people present, damage, or real-world emergency. "
@@ -336,9 +425,14 @@ def _assistant_prompt(
     question: str,
     incidents: list[dict[str, Any]],
     passages: list[dict[str, str]],
+    *,
+    history: list[dict[str, str]] | None = None,
 ) -> str:
     allowed_incident_ids = sorted({incident["id"] for incident in incidents})
     allowed_sources = sorted({passage["source"] for passage in passages})
+    history_block = (
+        f"Recent conversation turns: {json.dumps(history, ensure_ascii=False)}\n" if history else ""
+    )
     return (
         "Answer the operator using only the supplied incident records and safety passages. "
         "Return JSON with keys answer, incident_ids, sources, insufficient_data. Do not invent "
@@ -347,6 +441,7 @@ def _assistant_prompt(
         "source list. Use an empty list if none apply. If the records cannot answer the question, "
         "say so and set insufficient_data to true. Respond in the same language as the operator's "
         "question (English or French). This prototype is not an emergency service.\n"
+        f"{history_block}"
         f"Question: {question}\n"
         f"Allowed incident IDs: {json.dumps(allowed_incident_ids)}\n"
         f"Allowed safety source filenames: {json.dumps(allowed_sources)}\n"
@@ -364,6 +459,8 @@ def _periodic_prompt(
     smoke_incidents: int,
     incidents: list[dict[str, Any]],
     passages: list[dict[str, str]],
+    *,
+    language: str = "en",
 ) -> str:
     facts = {
         "period_start": period_start.isoformat(),
@@ -386,7 +483,8 @@ def _periodic_prompt(
     return (
         "Write a concise periodic surveillance summary as JSON with keys summary, highlights, "
         "limitations, sources. Use only these aggregate facts, sample incident records, and "
-        "retrieved safety passages. The sources field may contain only exact filenames from the "
+        f"retrieved safety passages. {_language_instruction(language)}"
+        "The sources field may contain only exact filenames from the "
         "allowed safety source list; use an empty list if no safety source is used. Never "
         "infer cause, damage, occupancy, temperature, or danger, and never claim that a scene "
         "is safe or that no emergency exists; only summarize recorded detections and note that "

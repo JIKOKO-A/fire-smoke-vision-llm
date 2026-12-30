@@ -288,3 +288,46 @@ def test_resilience_verifier_passes_all_scenarios() -> None:
     assert result["all_passed"] is True
     assert result["checks"]["ollama_offline_resilience"] is True
     assert result["checks"]["urgent_alert_under_2s"] is True
+
+
+def test_multiturn_assistant_returns_verbatim_citations_and_french_prompts(
+    tmp_path, monkeypatch
+) -> None:
+    from app.nlp import _AssistantLlmOutput, _report_prompt
+
+    safety_dir = tmp_path / "safety"
+    safety_dir.mkdir()
+    (safety_dir / "fire-sop.md").write_text(
+        "# Fire Escalation\n\nActivate the approved alarm and evacuate immediately.",
+        encoding="utf-8",
+    )
+    repo = IncidentRepository(tmp_path / "chat.db")
+    service = IncidentNlpService(Settings(safety_documents_dir=safety_dir), repo)
+
+    captured_prompts: list[str] = []
+
+    def fake_invoke(prompt, schema):
+        captured_prompts.append(prompt)
+        assert schema is _AssistantLlmOutput
+        return _AssistantLlmOutput(
+            answer="Follow the fire escalation SOP and evacuate.",
+            incident_ids=[],
+            sources=["fire-sop.md"],
+            insufficient_data=False,
+        )
+
+    monkeypatch.setattr(service, "_invoke", fake_invoke)
+
+    answer = service.answer(
+        "What should we do?",
+        history=[{"role": "user", "content": "Visible fire flames confirmed on camera 1"}],
+    )
+
+    assert "Visible fire flames confirmed" in captured_prompts[0]
+    assert answer.sources == ["fire-sop.md"]
+    assert len(answer.citations) >= 1
+    assert answer.citations[0].source == "fire-sop.md"
+    assert "evacuate" in answer.citations[0].excerpt.lower()
+
+    fr_prompt = _report_prompt({"id": "1", "label": "fire"}, [], language="fr")
+    assert "French" in fr_prompt

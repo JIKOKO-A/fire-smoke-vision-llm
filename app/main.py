@@ -27,7 +27,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, model_validator
 from sqlalchemy.exc import SQLAlchemyError
@@ -36,6 +36,7 @@ from starlette.concurrency import run_in_threadpool
 from app.config import Settings, get_settings
 from app.contracts import ConfirmedIncidentEvent
 from app.detection import YoloDetector, annotate_frame
+from app.events import EventBroker
 from app.live import LiveCameraService
 from app.messaging import IncidentEventHandler, IncidentNotifier, MqttRuntime
 from app.nlp import AssistantAnswer, IncidentNlpService
@@ -70,8 +71,18 @@ class HealthResponse(BaseModel):
     notifications_configured: bool
 
 
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=1000)
+
+
 class AssistantQuestion(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
+    history: list[ChatTurn] = Field(default_factory=list, max_length=10)
+
+
+class ReportRetryRequest(BaseModel):
+    language: Literal["en", "fr"] = "en"
 
 
 class LiveResetRequest(BaseModel):
@@ -94,6 +105,7 @@ class StreamCreateRequest(BaseModel):
 class PeriodicReportRequest(BaseModel):
     period_start: datetime
     period_end: datetime
+    language: Literal["en", "fr"] = "en"
 
     @model_validator(mode="after")
     def validate_period(self) -> "PeriodicReportRequest":
@@ -114,6 +126,7 @@ class AppState:
     processor: VideoProcessor
     live: LiveCameraService
     streams: StreamMonitorManager
+    event_broker: EventBroker
     nlp: IncidentNlpService | None
     mqtt_runtime: MqttRuntime | None
     event_handler: IncidentEventHandler
@@ -133,6 +146,7 @@ async def lifespan(app: FastAPI):
     report_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fire-smoke-report")
     nlp = IncidentNlpService(settings, repository) if settings.genai_enabled else None
     notifier = IncidentNotifier(settings, repository)
+    event_broker = EventBroker()
     event_handler = IncidentEventHandler(
         repository,
         notifier,
@@ -140,6 +154,7 @@ async def lifespan(app: FastAPI):
         report_executor,
         nlp,
         settings.incident_cooldown_seconds,
+        event_broker=event_broker,
     )
     mqtt_runtime = (
         MqttRuntime(settings, event_handler, settings.evidence_dir)
@@ -169,6 +184,7 @@ async def lifespan(app: FastAPI):
             ),
             live=live_service,
             streams=streams_manager,
+            event_broker=event_broker,
             nlp=nlp,
             mqtt_runtime=mqtt_runtime,
             event_handler=event_handler,
@@ -845,6 +861,36 @@ def review_incident(
     return updated
 
 
+@app.delete("/api/v1/incidents/{incident_id}")
+def delete_incident(incident_id: str, request: Request) -> dict[str, str]:
+    services = _services(request)
+    deleted = services.repository.delete_incident(incident_id)
+    if deleted is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    evidence_raw = deleted.get("evidence_path")
+    if evidence_raw:
+        candidate = Path(evidence_raw).resolve()
+        evidence_root = services.settings.evidence_dir.resolve()
+        if candidate.is_relative_to(evidence_root) and candidate.is_file():
+            candidate.unlink(missing_ok=True)
+    services.event_broker.publish("incident_deleted", {"incident_id": incident_id})
+    return {"incident_id": incident_id, "status": "deleted"}
+
+
+@app.get("/api/v1/events/stream")
+async def stream_events(request: Request) -> StreamingResponse:
+    broker = _services(request).event_broker
+    return StreamingResponse(
+        broker.subscribe(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @app.get("/api/v1/analytics/summary")
 def get_analytics_summary(request: Request, days: int = 14) -> dict:
     if not 1 <= days <= 90:
@@ -1032,24 +1078,32 @@ def retry_incident_report(
     incident_id: str,
     request: Request,
     background_tasks: BackgroundTasks,
+    payload: ReportRetryRequest | None = None,
 ) -> dict[str, str]:
     services = _services(request)
     if services.nlp is None:
         raise HTTPException(status_code=503, detail="GenAI reports are disabled")
     if services.repository.get_incident(incident_id) is None:
         raise HTTPException(status_code=404, detail="Incident not found")
+    language = payload.language if payload is not None else "en"
     services.repository.save_report(incident_id, "queued")
-    background_tasks.add_task(_regenerate_incident_report, services, incident_id)
-    return {"incident_id": incident_id, "status": "queued"}
+    background_tasks.add_task(_regenerate_incident_report, services, incident_id, language)
+    return {"incident_id": incident_id, "status": "queued", "language": language}
 
 
-def _regenerate_incident_report(services: AppState, incident_id: str) -> None:
+def _regenerate_incident_report(services: AppState, incident_id: str, language: str = "en") -> None:
     if services.nlp is None:
         return
     try:
-        services.nlp.generate(incident_id)
+        services.nlp.generate(incident_id, language=language)
+        services.event_broker.publish(
+            "report_updated", {"incident_id": incident_id, "status": "ready"}
+        )
     except (OSError, RuntimeError, ValueError, SQLAlchemyError, httpx.HTTPError, ValidationError):
         logger.exception("Could not regenerate incident report %s", incident_id)
+        services.event_broker.publish(
+            "report_updated", {"incident_id": incident_id, "status": "failed"}
+        )
 
 
 @app.post("/api/v1/assistant/ask", response_model=AssistantAnswer)
@@ -1058,7 +1112,8 @@ def ask_assistant(question: AssistantQuestion, request: Request) -> AssistantAns
     if services.nlp is None:
         raise HTTPException(status_code=503, detail="GenAI assistant is disabled")
     try:
-        return services.nlp.answer(question.question)
+        history = [turn.model_dump() for turn in question.history]
+        return services.nlp.answer(question.question, history=history)
     except (OSError, RuntimeError, ValueError, SQLAlchemyError, httpx.HTTPError) as exc:
         logger.exception("Incident assistant request failed")
         raise HTTPException(status_code=503, detail="Incident assistant is unavailable") from exc
@@ -1086,8 +1141,9 @@ def create_periodic_report(
         report_id,
         report_request.period_start.astimezone(timezone.utc),
         report_request.period_end.astimezone(timezone.utc),
+        report_request.language,
     )
-    return {"report_id": report_id, "status": "queued"}
+    return {"report_id": report_id, "status": "queued", "language": report_request.language}
 
 
 def _generate_periodic_report(
@@ -1095,11 +1151,14 @@ def _generate_periodic_report(
     report_id: str,
     period_start: datetime,
     period_end: datetime,
+    language: str = "en",
 ) -> None:
     if services.nlp is None:
         return
     try:
-        services.nlp.generate_periodic_report(report_id, period_start, period_end)
+        services.nlp.generate_periodic_report(
+            report_id, period_start, period_end, language=language
+        )
     except (OSError, RuntimeError, ValueError, SQLAlchemyError, httpx.HTTPError):
         logger.exception("Could not generate periodic report %s", report_id)
 

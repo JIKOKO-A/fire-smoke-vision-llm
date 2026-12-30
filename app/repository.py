@@ -14,6 +14,7 @@ from sqlalchemy import (
     Table,
     Text,
     create_engine,
+    delete,
     func,
     insert,
     inspect,
@@ -542,6 +543,21 @@ class IncidentRepository:
             if updated.rowcount == 0:
                 return None
         return self.get_incident(incident_id)
+
+    def delete_incident(self, incident_id: str) -> dict[str, Any] | None:
+        existing = self.get_incident(incident_id)
+        if existing is None:
+            return None
+        with self._engine.begin() as connection:
+            connection.execute(
+                delete(_notification_logs).where(_notification_logs.c.incident_id == incident_id)
+            )
+            connection.execute(delete(_reports).where(_reports.c.incident_id == incident_id))
+            connection.execute(
+                delete(_event_receipts).where(_event_receipts.c.incident_id == incident_id)
+            )
+            connection.execute(delete(_incidents).where(_incidents.c.id == incident_id))
+        return existing
 
     def get_analytics_summary(self, days: int = 14) -> dict[str, Any]:
         with self._engine.connect() as connection:

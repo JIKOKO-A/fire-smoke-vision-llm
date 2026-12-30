@@ -381,22 +381,92 @@ def test_stale_reports_are_recovered_on_startup_and_retry_regenerates(
             assert before["status"] == "failed"
             assert "restart" in before["error"]
 
-            regenerated: list[str] = []
+            regenerated: list[tuple[str, str]] = []
             monkeypatch.setattr(
                 client.app.state.services.nlp,
                 "generate",
-                lambda iid: (
-                    regenerated.append(iid),
+                lambda iid, language="en": (
+                    regenerated.append((iid, language)),
                     client.app.state.services.repository.save_report(
                         iid, "ready", content='{"title":"ok"}'
                     ),
                 ),
             )
-            retry = client.post("/api/v1/incidents/stale_evt_1/report/retry")
+            retry = client.post(
+                "/api/v1/incidents/stale_evt_1/report/retry",
+                json={"language": "fr"},
+            )
             after = client.get("/api/v1/incidents/stale_evt_1/report").json()
 
         assert retry.status_code == 202
-        assert regenerated == ["stale_evt_1"]
+        assert retry.json()["language"] == "fr"
+        assert regenerated == [("stale_evt_1", "fr")]
         assert after["status"] == "ready"
     finally:
         get_settings.cache_clear()
+
+
+def test_delete_incident_and_sse_event_broker(tmp_path, monkeypatch) -> None:
+    import asyncio
+    import json
+
+    from app.events import EventBroker
+
+    evidence_dir = tmp_path / "evidence"
+    evidence_dir.mkdir()
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "del.db"))
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
+    monkeypatch.setenv("EVIDENCE_DIR", str(evidence_dir))
+    monkeypatch.setenv("MODEL_PATH", str(tmp_path / "missing.pt"))
+    monkeypatch.setenv("API_ACCESS_TOKEN", "")
+    monkeypatch.setenv("MQTT_ENABLED", "false")
+    monkeypatch.setenv("GENAI_ENABLED", "false")
+    get_settings.cache_clear()
+
+    ev_file = evidence_dir / "del_evt.jpg"
+    ev_file.write_bytes(b"\xff\xd8\xff\xd9")
+
+    try:
+        with TestClient(app) as client:
+            repo = client.app.state.services.repository
+            repo.ingest_event(
+                {
+                    "schema_version": "1.0",
+                    "event_id": "del_evt_1",
+                    "analysis_id": None,
+                    "camera_id": "cam-del",
+                    "occurred_at": "2026-12-29T00:00:00+00:00",
+                    "timestamp_seconds": 0.0,
+                    "frame_index": 1,
+                    "model": {"name": "detector", "version": "1.0"},
+                    "decision": {"status": "confirmed", "positive_frames": 3, "window_frames": 5},
+                    "detections": [{"label": "smoke", "confidence": 0.8, "bbox": [1, 2, 10, 12]}],
+                    "evidence_group_id": "del_evt_1",
+                },
+                ev_file,
+            )
+            deleted = client.delete("/api/v1/incidents/del_evt_1")
+            missing = client.delete("/api/v1/incidents/del_evt_1")
+            remaining = client.get("/api/v1/incidents").json()
+
+        assert deleted.status_code == 200
+        assert missing.status_code == 404
+        assert remaining == []
+        assert not ev_file.exists()
+    finally:
+        get_settings.cache_clear()
+
+    async def _check_broker() -> str:
+        broker = EventBroker()
+        stream = broker.subscribe(heartbeat_seconds=1.0)
+        connected = await anext(stream)
+        assert connected == ": connected\n\n"
+        broker.publish("incident_created", {"incident_id": "sse_1", "label": "fire"})
+        chunk = await anext(stream)
+        await stream.aclose()
+        return chunk
+
+    sse_chunk = asyncio.run(_check_broker())
+    assert sse_chunk.startswith("event: incident_created\ndata: ")
+    payload = json.loads(sse_chunk.split("data: ", 1)[1])
+    assert payload["data"]["incident_id"] == "sse_1"

@@ -35,23 +35,27 @@ creating an alert for every message.
   timelines, on-demand frame scrubbing, downloadable annotated `.mp4` export, live webcam frame
   detection with Watch Zone (ROI) and threshold overrides, and background IP/RTSP stream monitors.
 - **Backend:** FastAPI endpoints, PostgreSQL through SQLAlchemy, versioned MQTT event contract,
-  event-ID idempotency, evidence upload/retrieval, incident triage (`open`/`confirmed`/`false_alarm`),
+  event-ID idempotency, real-time Server-Sent Events (`GET /api/v1/events/stream`), evidence
+  upload/retrieval, incident triage (`open`/`confirmed`/`false_alarm`), safe incident deletion,
   filtering/search, CSV/JSON export, analytics summary, and notification logs.
 - **Notifications:** optional Telegram Bot API (sends annotated evidence photos via `sendPhoto`
   with text fallback via `sendMessage`), n8n webhook, and SMTP channels. Each configured channel is
   attempted independently, transient network/server failures receive up to two automatic retries,
   and delivery status is recorded. An importable n8n example workflow is in
   `n8n/fire-alert-workflow.json`.
-- **Review and evaluation:** a local multi-tab dashboard at `/` (Video Review & Incidents with
-  visual timeline, confidence-over-time curve, frame scrubber, MP4 export, and triage; Live Camera
-  & IP/RTSP Streams; Analytics & Ollama Periodic Reports; Safety Assistant), API-level delivery
-  status/retry, and a clip-level labeled-video evaluation CLI. Evaluation results are not detector
-  certification.
-- **NLP/GenAI:** optional LangChain + Ollama (Qwen/Llama) structured reports with schema-enforced
-  JSON outputs, startup recovery + regeneration for interrupted reports, periodic surveillance
-  summaries, and a constrained RAG safety-document assistant. The assistant retrieves incident
-  records using fixed filters and retrieves relevant local safety-document passages before asking
-  the LLM to answer. It does not generate arbitrary SQL.
+- **Review and evaluation:** a local multi-tab dashboard at `/` with Dark/Light theme toggle,
+  real-time SSE updates and live toast notifications (Video Review & Incidents with visual
+  timeline, spatial detection heatmap overlay, confidence-over-time curve, frame scrubber, MP4
+  export, printable incident dossier, incident deletion, and triage; Live Camera & IP/RTSP Streams;
+  Analytics & Bilingual EN/FR Ollama Periodic Reports; Multi-Turn Safety Assistant with expandable
+  SOP citations), API-level delivery status/retry, and a clip-level labeled-video evaluation CLI.
+  Evaluation results are not detector certification.
+- **NLP/GenAI:** optional LangChain + Ollama (Qwen/Llama) bilingual (`en`/`fr`) structured reports
+  with schema-enforced JSON outputs, startup recovery + EN/FR regeneration for incident reports,
+  bilingual periodic surveillance summaries, and a constrained multi-turn BM25 RAG safety-document
+  assistant returning verbatim cited SOP excerpts. The assistant retrieves incident records using
+  fixed filters and retrieves relevant local safety-document passages before asking the LLM to
+  answer. It does not generate arbitrary SQL.
 - **Training:** the existing YOLO fine-tuning CLI remains available for an authorized YOLO-format
   dataset. The dataset, class order, and license must be verified before training.
 
@@ -139,20 +143,24 @@ database volumes or model files.
 
 ### Review incidents, live cameras, analytics, and retries
 
-Open `http://localhost:8000/` for the local dashboard with four tabs:
+Open `http://localhost:8000/` for the local dashboard with a **Dark/Light Mode** toggle, live
+Server-Sent Events toast notifications, and four tabs:
 
 - **Video Review & Incidents:** upload and analyze `.mp4`/`.avi`/`.mov`/`.mkv` videos, inspect
   mini-timelines, search/filter by class or triage status, export CSV/JSON, retry failed alerts,
-  and open the **Visual Inspector** modal (interactive timeline bar, clickable confidence-over-time
-  curve, annotated frame scrubber, downloadable annotated `.mp4`, operator triage/notes, and
-  Ollama incident report with **Regenerate** support).
+  and open the **Visual Inspector** modal (interactive timeline bar, toggleable **spatial fire/smoke
+  heatmap overlay**, clickable confidence-over-time curve, annotated frame scrubber, downloadable
+  annotated `.mp4`, **Print Dossier**, safe **Delete Incident**, operator triage/notes, and
+  bilingual **EN/FR** Ollama incident reports with **Regenerate** support).
 - **Live Camera & Streams:** monitor a browser webcam with real-time bounding boxes, multi-frame
   confirmation meter, live confidence slider, draggable **Watch Zone (ROI)**, optional local audio
   chime, and Telegram photo alerts; also add up to 4 background `rtsp://`/`http://` IP camera
   streams with live annotated snapshots and credential redaction.
 - **Analytics & Reports:** view 14-day daily incident trends, confidence distribution, false-alarm
-  rate, top camera/video sources, and generate/download Ollama periodic surveillance reports.
-- **Safety Assistant:** ask questions over stored incidents and `docs/safety/*.md`.
+  rate, top camera/video sources, and generate/download bilingual (**English / Français**) Ollama
+  periodic surveillance reports.
+- **Safety Assistant (RAG Chat):** multi-turn conversational Q&A in English or French over stored
+  incidents and `docs/safety/*.md`, with expandable verbatim SOP citation excerpts.
 
 `GET /api/v1/incidents/{incident_id}/notifications` returns the delivery history. If an API access
 token is configured, enter it in the dashboard for the current page session or send it as a bearer
@@ -266,20 +274,22 @@ camera footage. Review the model and dependency licenses before redistribution.
 | `GET /api/v1/incidents` | Incident history (supports `?label=`, `?review_status=`, `?q=`) |
 | `GET /api/v1/incidents/export` | Export filtered incidents as CSV or JSON (`?format=csv\|json`) |
 | `PATCH /api/v1/incidents/{incident_id}/review` | Update operator triage (`open`/`confirmed`/`false_alarm`) and note |
+| `DELETE /api/v1/incidents/{incident_id}` | Delete an incident, its logs/reports, and stored evidence JPEG |
+| `GET /api/v1/events/stream` | Real-time Server-Sent Events (`text/event-stream`) feed for live updates |
 | `GET /api/v1/incidents/{incident_id}/notifications` | Notification delivery history |
 | `POST /api/v1/incidents/{incident_id}/notifications/retry` | Queue retry for failed delivery channel(s) |
 | `POST /api/v1/incidents/{event_id}/evidence` | Internal authenticated JPEG evidence upload |
 | `GET /api/v1/incidents/{incident_id}/evidence` | Retrieve annotated evidence JPEG |
 | `GET /api/v1/incidents/{incident_id}/report` | Retrieve generated Ollama report/status |
-| `POST /api/v1/incidents/{incident_id}/report/retry` | Queue regeneration of a failed/interrupted Ollama report |
+| `POST /api/v1/incidents/{incident_id}/report/retry` | Queue EN/FR regeneration of an Ollama incident report (`{"language": "en"\|"fr"}`) |
 | `GET /api/v1/analytics/summary` | Aggregate incident counts, triage stats, confidence buckets, daily trends |
 | `POST /api/v1/live/frame` | Analyze a live camera JPEG frame with optional `confidence_threshold` and `roi` |
 | `POST /api/v1/live/reset` | Reset live temporal confirmation state for a `camera_id` |
 | `GET / POST /api/v1/streams` | List or start background `rtsp://`/`http://` camera stream monitors |
 | `DELETE /api/v1/streams/{stream_id}` | Stop and remove a background camera stream |
 | `GET /api/v1/streams/{stream_id}/snapshot` | Retrieve the latest annotated JPEG snapshot from a stream |
-| `POST /api/v1/assistant/ask` | Ask a grounded question about incidents/safety documents |
-| `GET / POST /api/v1/reports/periodic` | List or queue grounded periodic Ollama surveillance reports (up to 31 days) |
+| `POST /api/v1/assistant/ask` | Multi-turn grounded Q&A (`question`, `history`) returning answer + verbatim `citations` |
+| `GET / POST /api/v1/reports/periodic` | List or queue EN/FR periodic Ollama surveillance reports (up to 31 days) |
 | `GET /api/v1/reports/periodic/{report_id}` | Retrieve periodic report status and content |
 
 ### Optional API access token
@@ -390,10 +400,11 @@ python scripts\evaluate_nlp.py --retrieval-only
 docker compose config
 ```
 
-Tests (`57` passing) cover temporal class separation, versioned contracts, event idempotency and
-cooldown, optional MQTT credentials, notification photo/text logging and retry, dashboard/API
-behavior, video timeline/frame/MP4 export, live camera ROI/threshold/streams, dataset verification,
-BM25 safety-document retrieval, and Ollama schema grounding.
+Tests (`59` passing) cover temporal class separation, versioned contracts, event idempotency and
+cooldown, real-time SSE event broadcasting, incident deletion, optional MQTT credentials,
+notification photo/text logging and retry, dashboard/API behavior, video timeline/frame/MP4 export,
+live camera ROI/threshold/streams, dataset verification, BM25 safety-document retrieval, multi-turn
+RAG citations, and bilingual EN/FR Ollama schema grounding.
 
 ## Known setup requirements and limitations
 

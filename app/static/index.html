@@ -1,0 +1,2704 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Fire &amp; Smoke Incident Review</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f1f5f9;
+        --surface: #ffffff;
+        --surface-muted: #f8fafc;
+        --ink: #0f172a;
+        --muted: #475569;
+        --border: #e2e8f0;
+        --accent: #1d4ed8;
+        --accent-hover: #1e40af;
+        --fire: #dc2626;
+        --fire-bg: #fef2f2;
+        --smoke: #d97706;
+        --smoke-bg: #fffbeb;
+        --ok: #059669;
+        --ok-bg: #ecfdf5;
+        --radius: 0.75rem;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+      }
+
+      *, *::before, *::after { box-sizing: border-box; }
+      body { margin: 0; line-height: 1.45; }
+
+      header {
+        background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+        color: #f8fafc;
+        padding: 1.2rem max(1rem, calc((100% - 1320px) / 2));
+        border-bottom: 1px solid #334155;
+      }
+      .header-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+      }
+      header h1 { margin: 0; font-size: 1.45rem; letter-spacing: -0.01em; }
+      .header-sub { color: #cbd5e1; font-size: 0.9rem; margin-top: 0.2rem; }
+      .health-pills { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+      main {
+        max-width: 1320px;
+        margin: 1.2rem auto 2.5rem;
+        padding: 0 1rem;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 0.95rem 1.15rem;
+        margin-bottom: 1rem;
+        box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+      }
+      .warning {
+        border-left: 4px solid var(--smoke);
+        background: #fffbeb;
+        color: #78350f;
+        font-size: 0.9rem;
+      }
+      .status-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+      }
+      .status-text { font-weight: 500; }
+      .error-text { color: var(--fire); }
+      .muted { color: var(--muted); font-size: 0.88rem; }
+
+      /* KPI Summary */
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+        gap: 0.8rem;
+        margin-bottom: 1rem;
+      }
+      .kpi {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 0.85rem 1rem;
+      }
+      .kpi-label { font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+      .kpi-value { font-size: 1.55rem; font-weight: 700; margin-top: 0.2rem; }
+      .kpi-sub { font-size: 0.78rem; color: var(--muted); margin-top: 0.1rem; }
+      .kpi-fire .kpi-value { color: var(--fire); }
+      .kpi-smoke .kpi-value { color: var(--smoke); }
+      .kpi-ok .kpi-value { color: var(--ok); }
+
+      /* Accessible Tabs */
+      .tabs-shell { margin-top: 0.5rem; }
+      [role="tablist"] {
+        display: flex;
+        gap: 0.2rem;
+        overflow-x: auto;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+        border-radius: var(--radius) var(--radius) 0 0;
+        padding: 0 0.5rem;
+      }
+      [role="tab"] {
+        position: relative;
+        flex: none;
+        background: transparent;
+        color: var(--muted);
+        border: 0;
+        border-radius: 0;
+        padding: 0.85rem 1.05rem;
+        font-size: 0.93rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      [role="tab"]:hover { color: var(--ink); }
+      [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+      [role="tab"][aria-selected="true"] { color: var(--accent); }
+      [role="tab"][aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 0;
+        border-block-end: 3px solid var(--accent);
+      }
+      .panel-body {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-top: 0;
+        border-radius: 0 0 var(--radius) var(--radius);
+        padding: 1.15rem;
+      }
+
+      /* Buttons & Inputs */
+      button {
+        cursor: pointer;
+        border: 1px solid transparent;
+        border-radius: 0.45rem;
+        padding: 0.48rem 0.82rem;
+        font-size: 0.88rem;
+        font-weight: 600;
+        background: var(--accent);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+      }
+      button:hover:not(:disabled) { background: var(--accent-hover); }
+      button:disabled { background: #94a3b8; cursor: not-allowed; }
+      button.secondary {
+        background: var(--surface-muted);
+        color: var(--ink);
+        border-color: var(--border);
+      }
+      button.secondary:hover:not(:disabled) { background: #e2e8f0; }
+      button.danger { background: var(--fire); }
+      button.danger:hover:not(:disabled) { background: #b91c1c; }
+      button.success { background: var(--ok); }
+      button.success:hover:not(:disabled) { background: #047857; }
+      button.active-toggle { background: #0284c7; color: #ffffff; border-color: #0369a1; }
+      button.small { padding: 0.32rem 0.6rem; font-size: 0.8rem; }
+
+      input[type="text"], input[type="url"], input[type="password"], input[type="search"],
+      input[type="file"], input[type="number"], select, textarea {
+        padding: 0.45rem 0.62rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 0.45rem;
+        font: inherit;
+        font-size: 0.9rem;
+        background: #ffffff;
+        color: var(--ink);
+      }
+      input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+
+      /* Badges & Pills */
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.18rem 0.52rem;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .pill-fire { background: var(--fire-bg); color: var(--fire); border: 1px solid #fecaca; }
+      .pill-smoke { background: var(--smoke-bg); color: #b45309; border: 1px solid #fde68a; }
+      .pill-ok { background: var(--ok-bg); color: #047857; border: 1px solid #a7f3d0; }
+      .pill-neutral { background: #e2e8f0; color: #334155; }
+      .pill-header { background: rgb(255 255 255 / 0.12); color: #f8fafc; border: 1px solid rgb(255 255 255 / 0.2); }
+      .pill-header.ok { background: rgb(16 185 129 / 0.22); border-color: rgb(52 211 153 / 0.5); }
+      .pill-header.warn { background: rgb(245 158 11 / 0.25); border-color: rgb(251 191 36 / 0.5); }
+
+      /* Styled native <progress> */
+      progress {
+        appearance: none;
+        border: 0 solid;
+        overflow: clip;
+        inline-size: 100%;
+        block-size: 0.62rem;
+        --progress-bar-radius: 999px;
+        border-radius: var(--progress-bar-radius);
+        background: #e2e8f0;
+        container-type: inline-size;
+        --progress-bar-indeterminate-size: 32%;
+        --progress-bar-indeterminate-animation-duration: 1.4s;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        progress { --progress-bar-indeterminate-animation-duration: 8s; }
+      }
+      progress::-webkit-progress-bar { background: transparent; }
+      progress::-webkit-progress-value {
+        background: var(--progress-bar-fill, var(--accent));
+        border-radius: var(--progress-bar-radius);
+        transition: inline-size 0.25s;
+        animation: var(--progress-bar-animation, revert-rule);
+      }
+      progress::-moz-progress-bar {
+        background: var(--progress-bar-fill, var(--accent));
+        border-radius: var(--progress-bar-radius);
+        transition: inline-size 0.25s;
+        animation: var(--progress-bar-animation, revert-rule);
+      }
+      progress:indeterminate {
+        --progress-bar-animation: progress-bar-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear;
+      }
+      @keyframes progress-bar-indeterminate {
+        from, to { inline-size: var(--progress-bar-indeterminate-size); margin-right: auto; }
+        from { translate: -100%; }
+        to { translate: 100cqi; }
+      }
+
+      /* Upload + Recent Videos + Filter Toolbar */
+      .upload-box, .filter-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.65rem;
+        align-items: center;
+        padding: 0.85rem 1rem;
+        background: var(--surface-muted);
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+        margin-bottom: 1rem;
+      }
+      .upload-box { border-style: dashed; border-color: #cbd5e1; }
+      .upload-progress { width: 100%; display: grid; gap: 0.35rem; }
+      .filter-bar input[type="search"] { flex: 1 1 220px; }
+
+      .analyses-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+        gap: 0.75rem;
+        margin-bottom: 1.15rem;
+      }
+      .analysis-card {
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+        padding: 0.75rem 0.85rem;
+        background: var(--surface-muted);
+        display: grid;
+        gap: 0.45rem;
+      }
+      .analysis-title {
+        font-weight: 600;
+        font-size: 0.9rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      /* Mini & Full Detection Timeline Bars + Confidence Graph */
+      .timeline-track {
+        position: relative;
+        height: 14px;
+        border-radius: 999px;
+        background: #cbd5e1;
+        overflow: hidden;
+      }
+      .timeline-track.large {
+        height: 26px;
+        border-radius: 0.5rem;
+        background: #1e293b;
+        cursor: pointer;
+        border: 1px solid #334155;
+      }
+      .timeline-seg {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        min-width: 4px;
+        opacity: 0.92;
+      }
+      .timeline-seg.fire { background: #ef4444; }
+      .timeline-seg.smoke { background: #f59e0b; }
+      .timeline-playhead {
+        position: absolute;
+        top: -2px;
+        bottom: -2px;
+        width: 3px;
+        background: #38bdf8;
+        box-shadow: 0 0 0 1px #0f172a;
+        pointer-events: none;
+      }
+      .conf-chart-wrap {
+        background: #0f172a;
+        border-radius: 0.5rem;
+        padding: 0.35rem 0.5rem;
+        border: 1px solid #334155;
+      }
+      #inspector-conf-chart {
+        width: 100%;
+        height: 84px;
+        display: block;
+        cursor: pointer;
+      }
+
+      /* Responsive Table */
+      .toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        margin-bottom: 0.65rem;
+      }
+      .table-wrapper {
+        overflow: auto;
+        max-inline-size: 100%;
+        max-block-size: min(560px, 75vh);
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+        container-type: inline-size;
+      }
+      table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        --label-1: "Evidence";
+        --label-2: "Occurred";
+        --label-3: "Camera / Video";
+        --label-4: "Finding & Review";
+        --label-5: "Confidence";
+        --label-6: "Notifications";
+        --label-7: "Actions";
+      }
+      caption {
+        text-align: left;
+        padding: 0.6rem 0.85rem;
+        font-weight: 600;
+        font-size: 0.9rem;
+        color: var(--muted);
+        background: var(--surface-muted);
+        border-bottom: 1px solid var(--border);
+      }
+      thead { position: sticky; inset-block-start: 0; z-index: 1; }
+      th, td {
+        padding: 0.62rem 0.72rem;
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        vertical-align: middle;
+      }
+      thead th { background: #e9edf4; font-size: 0.82rem; color: #334155; }
+      tbody tr:hover { background: #f8fafc; }
+      .thumb-btn {
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 0.45rem;
+        overflow: hidden;
+        background: #0f172a;
+        width: 96px;
+        height: 60px;
+        display: grid;
+        place-items: center;
+      }
+      .thumb-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .thumb-empty { color: #94a3b8; font-size: 0.72rem; text-align: center; padding: 0.25rem; }
+      .conf-wrap { display: grid; gap: 0.25rem; min-width: 88px; }
+      .actions-cell { display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-start; }
+
+      @container (width < 720px) {
+        table, thead, tbody, tr, th, td { display: block; }
+        thead { display: none; }
+        tbody tr {
+          margin: 0.75rem;
+          border: 1px solid var(--border);
+          border-radius: 0.6rem;
+          overflow: hidden;
+          background: var(--surface);
+        }
+        td { border-bottom: 1px solid #f1f5f9; padding: 0.5rem 0.75rem; }
+        td::before { font-weight: 700; color: var(--muted); display: inline-block; margin-right: 0.45rem; }
+        td:nth-child(1)::before { content: var(--label-1) ": "; }
+        td:nth-child(2)::before { content: var(--label-2) ": "; }
+        td:nth-child(3)::before { content: var(--label-3) ": "; }
+        td:nth-child(4)::before { content: var(--label-4) ": "; }
+        td:nth-child(5)::before { content: var(--label-5) ": "; }
+        td:nth-child(6)::before { content: var(--label-6) ": "; }
+        td:nth-child(7)::before { content: var(--label-7) ": "; }
+      }
+
+      /* Visual Inspector Modal Dialog */
+      dialog {
+        width: min(1020px, 95vw);
+        max-height: 92vh;
+        border: 1px solid #334155;
+        border-radius: 0.85rem;
+        padding: 0;
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 24px 64px rgb(15 23 42 / 0.35);
+      }
+      dialog:modal { overscroll-behavior: contain; }
+      dialog::backdrop {
+        background: rgb(15 23 42 / 0.68);
+        backdrop-filter: blur(3px);
+        overflow: hidden;
+        overscroll-behavior: contain;
+      }
+      .dialog-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        padding: 0.85rem 1.15rem;
+        background: #0f172a;
+        color: #f8fafc;
+      }
+      .dialog-head h1 { margin: 0; font-size: 1.08rem; }
+      .dialog-body {
+        padding: 1.05rem;
+        overflow-y: auto;
+        max-height: calc(92vh - 58px);
+        display: grid;
+        gap: 0.95rem;
+      }
+      .stage {
+        position: relative;
+        background: #020617;
+        border-radius: 0.65rem;
+        overflow: hidden;
+        aspect-ratio: 16 / 9;
+        max-height: 440px;
+        width: 100%;
+        display: grid;
+        place-items: center;
+      }
+      .stage img, .stage video { width: 100%; height: 100%; object-fit: contain; display: block; }
+      .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+      .stage.roi-drawing canvas { pointer-events: auto; cursor: crosshair; }
+      .stage-badge {
+        position: absolute;
+        top: 0.7rem;
+        left: 0.7rem;
+        background: rgb(15 23 42 / 0.82);
+        color: #f8fafc;
+        padding: 0.28rem 0.65rem;
+        border-radius: 999px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        border: 1px solid rgb(255 255 255 / 0.16);
+        pointer-events: none;
+      }
+      .scrubber-controls {
+        display: grid;
+        gap: 0.6rem;
+        padding: 0.85rem;
+        background: var(--surface-muted);
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+      }
+      .scrubber-row {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        flex-wrap: wrap;
+        justify-content: space-between;
+      }
+      .scrubber-range { width: 100%; }
+      .jump-chips { display: flex; gap: 0.42rem; flex-wrap: wrap; }
+      .chip {
+        padding: 0.28rem 0.58rem;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid var(--border);
+        background: #ffffff;
+        color: var(--ink);
+      }
+      .chip.fire { border-color: #fca5a5; background: #fef2f2; color: #b91c1c; }
+      .chip.smoke { border-color: #fcd34d; background: #fffbeb; color: #92400e; }
+      .inspector-cols {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(275px, 1fr));
+        gap: 0.85rem;
+      }
+      .info-box {
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+        padding: 0.85rem;
+        background: var(--surface-muted);
+      }
+      .info-box h2, .info-box h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+      .det-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.45rem; }
+      .det-item {
+        background: #ffffff;
+        border: 1px solid var(--border);
+        border-radius: 0.45rem;
+        padding: 0.5rem 0.65rem;
+        font-size: 0.85rem;
+      }
+
+      /* Triage Controls */
+      .triage-panel {
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+        padding: 0.85rem;
+        background: #f8fafc;
+        display: grid;
+        gap: 0.55rem;
+      }
+      .triage-row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+      .triage-row input { flex: 1 1 240px; }
+
+      /* Live Camera + RTSP Streams */
+      .live-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+        gap: 1rem;
+        align-items: start;
+      }
+      @media (max-width: 900px) { .live-grid { grid-template-columns: 1fr; } }
+      .live-controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+        align-items: center;
+        margin-bottom: 0.8rem;
+        padding: 0.8rem;
+        background: var(--surface-muted);
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+      }
+      .live-alert-banner {
+        padding: 0.72rem 0.95rem;
+        border-radius: 0.6rem;
+        font-weight: 700;
+        margin-bottom: 0.75rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .live-alert-banner.clear { background: var(--ok-bg); color: #065f46; border: 1px solid #a7f3d0; }
+      .live-alert-banner.candidate { background: var(--smoke-bg); color: #92400e; border: 1px solid #fde68a; }
+      .live-alert-banner.confirmed { background: var(--fire-bg); color: #991b1b; border: 2px solid #ef4444; }
+      .live-log {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: grid;
+        gap: 0.4rem;
+        max-height: 360px;
+        overflow-y: auto;
+      }
+      .live-log li {
+        font-size: 0.83rem;
+        padding: 0.45rem 0.58rem;
+        background: #ffffff;
+        border: 1px solid var(--border);
+        border-radius: 0.45rem;
+      }
+      .streams-section { margin-top: 1.35rem; padding-top: 1.15rem; border-top: 1px solid var(--border); }
+      .streams-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 0.85rem;
+        margin-top: 0.8rem;
+      }
+      .stream-card {
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+        overflow: hidden;
+        background: var(--surface-muted);
+        display: grid;
+      }
+      .stream-snap {
+        background: #020617;
+        aspect-ratio: 16 / 9;
+        display: grid;
+        place-items: center;
+        color: #94a3b8;
+        font-size: 0.82rem;
+      }
+      .stream-snap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .stream-meta { padding: 0.75rem; display: grid; gap: 0.4rem; }
+
+      /* Analytics & Periodic Reports */
+      .analytics-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+        gap: 1rem;
+        margin-bottom: 1.15rem;
+      }
+      .chart-canvas { width: 100%; height: 210px; display: block; }
+      .report-card {
+        background: #ffffff;
+        border: 1px solid var(--border);
+        border-radius: 0.6rem;
+        padding: 0.9rem;
+        margin-top: 0.75rem;
+        display: grid;
+        gap: 0.45rem;
+      }
+
+      /* Assistant Tab */
+      .assistant-form { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+      .assistant-form input { flex: 1 1 320px; }
+      .assistant-answer {
+        background: var(--surface-muted);
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+        padding: 1rem;
+        display: grid;
+        gap: 0.65rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="header-row">
+        <div>
+          <h1>Fire &amp; Smoke Incident Review</h1>
+          <div class="header-sub">Visual video timeline, live webcam &amp; IP streams, triage analytics &amp; Ollama reports</div>
+        </div>
+        <div id="health-pills" class="health-pills" aria-live="polite">
+          <span class="pill pill-header">Checking services…</span>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <div class="card warning">
+        Experimental prototype only. It is not a certified fire alarm system; keep approved alarms
+        and emergency procedures in place.
+      </div>
+
+      <section id="status-card" class="card status-bar" aria-live="polite">
+        <span id="status" class="status-text">Loading service and incidents…</span>
+        <button id="refresh" type="button" class="secondary small">Refresh data</button>
+      </section>
+
+      <section id="auth" class="card" hidden>
+        <label for="token">API access token (kept in memory for this page only):</label>
+        <input id="token" type="password" autocomplete="off">
+        <button id="connect" type="button">Connect</button>
+      </section>
+
+      <section class="kpi-grid" aria-label="Summary metrics">
+        <div class="kpi"><div class="kpi-label">Total Incidents</div><div id="kpi-total" class="kpi-value">0</div></div>
+        <div class="kpi kpi-fire"><div class="kpi-label">Fire Incidents</div><div id="kpi-fire" class="kpi-value">0</div></div>
+        <div class="kpi kpi-smoke"><div class="kpi-label">Smoke Incidents</div><div id="kpi-smoke" class="kpi-value">0</div></div>
+        <div class="kpi kpi-ok"><div class="kpi-label">Analyzed Videos</div><div id="kpi-videos" class="kpi-value">0</div></div>
+        <div class="kpi">
+          <div class="kpi-label">False-Alarm Rate</div>
+          <div id="kpi-far" class="kpi-value">—</div>
+          <div id="kpi-far-sub" class="kpi-sub">Mark incidents to track</div>
+        </div>
+      </section>
+
+      <div class="tabs-shell">
+        <div role="tablist" aria-label="Dashboard sections">
+          <button type="button" role="tab" id="tab-incidents" aria-selected="true">Video Review &amp; Incidents</button>
+          <button type="button" role="tab" id="tab-live" aria-selected="false">Live Camera &amp; Streams</button>
+          <button type="button" role="tab" id="tab-analytics" aria-selected="false">Analytics &amp; Reports</button>
+          <button type="button" role="tab" id="tab-assistant" aria-selected="false">Safety Assistant</button>
+        </div>
+
+        <!-- TAB 1: VIDEO REVIEW & INCIDENTS -->
+        <section id="panel-incidents" role="tabpanel" aria-labelledby="tab-incidents">
+          <div class="panel-body">
+            <form id="upload-form" class="upload-box">
+              <label for="video-file"><strong>Analyze recorded video</strong> (.mp4, .avi, .mov, .mkv):</label>
+              <input id="video-file" type="file" accept=".mp4,.mov,.avi,.mkv,video/*">
+              <button id="upload-btn" type="submit">Upload &amp; Detect</button>
+              <div id="upload-progress-wrap" class="upload-progress" hidden>
+                <span id="upload-status" class="muted" role="status" aria-live="polite">Uploading…</span>
+                <progress id="upload-progress" aria-label="Video analysis progress"></progress>
+              </div>
+            </form>
+
+            <div id="analyses-section" hidden>
+              <div class="toolbar">
+                <strong>Recent Analyzed Videos (timeline overview)</strong>
+                <span class="muted">Red = Fire &bull; Amber = Smoke &bull; Click Inspect to scrub frames or download annotated MP4</span>
+              </div>
+              <div id="analyses-grid" class="analyses-grid"></div>
+            </div>
+
+            <div class="filter-bar" role="search" aria-label="Filter incidents">
+              <input id="filter-search" type="search" placeholder="Search camera, video name, note, or ID…">
+              <select id="filter-label" aria-label="Filter by finding">
+                <option value="">All findings</option>
+                <option value="fire">Fire only</option>
+                <option value="smoke">Smoke only</option>
+              </select>
+              <select id="filter-review" aria-label="Filter by review status">
+                <option value="">All review statuses</option>
+                <option value="open">Open / Unreviewed</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="false_alarm">False Alarm</option>
+              </select>
+              <button id="filter-apply" type="button" class="secondary small">Apply Filter</button>
+              <button id="export-csv" type="button" class="secondary small">Export CSV</button>
+              <button id="export-json" type="button" class="secondary small">Export JSON</button>
+            </div>
+
+            <div tabindex="0" role="region" aria-labelledby="incidents-caption" class="table-wrapper">
+              <table>
+                <caption id="incidents-caption">Recorded incidents (click any thumbnail or Inspect to review &amp; triage)</caption>
+                <thead>
+                  <tr>
+                    <th>Evidence</th>
+                    <th>Occurred</th>
+                    <th>Camera / Video</th>
+                    <th>Finding &amp; Review</th>
+                    <th>Confidence</th>
+                    <th>Notifications</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="incidents">
+                  <tr><td colspan="7" class="muted">No data loaded.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: LIVE CAMERA & IP/RTSP STREAMS -->
+        <section id="panel-live" role="tabpanel" aria-labelledby="tab-live" hidden="until-found">
+          <div class="panel-body">
+            <div class="live-controls">
+              <button id="live-start" type="button">Start Webcam</button>
+              <button id="live-stop" type="button" class="danger" disabled>Stop Webcam</button>
+              <label>
+                Camera:
+                <select id="live-device" aria-label="Select webcam">
+                  <option value="">Default camera</option>
+                </select>
+              </label>
+              <label>
+                Interval:
+                <select id="live-interval" aria-label="Sampling interval">
+                  <option value="250" selected>Fast (250 ms)</option>
+                  <option value="600">Balanced (600 ms)</option>
+                  <option value="1000">Light CPU (1000 ms)</option>
+                </select>
+              </label>
+              <label>
+                Threshold: <strong id="live-conf-val">35%</strong>
+                <input id="live-conf" type="range" min="0.20" max="0.85" step="0.05" value="0.35" style="width:100px;" aria-label="Confidence threshold">
+              </label>
+              <label>
+                Camera ID:
+                <input id="live-camera-id" type="text" value="live-webcam" maxlength="64" size="12">
+              </label>
+              <button id="live-roi-draw" type="button" class="secondary small">Draw Watch Zone</button>
+              <button id="live-roi-clear" type="button" class="secondary small" hidden>Clear Zone</button>
+              <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;">
+                <input id="live-record" type="checkbox" checked>
+                Record &amp; Telegram alerts
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;">
+                <input id="live-sound" type="checkbox">
+                Audio alarm chime
+              </label>
+            </div>
+
+            <div id="live-banner" class="live-alert-banner clear" role="status" aria-live="polite">
+              <span id="live-banner-text">Camera stopped. Click "Start Webcam" to monitor in real time.</span>
+              <span id="live-latency" class="pill pill-neutral">— ms</span>
+            </div>
+
+            <div class="live-grid">
+              <div>
+                <div class="stage" id="live-stage">
+                  <video id="live-video" autoplay playsinline muted></video>
+                  <canvas id="live-canvas"></canvas>
+                  <div id="live-overlay-badge" class="stage-badge">OFFLINE</div>
+                </div>
+                <div class="scrubber-controls" style="margin-top:0.75rem;">
+                  <div class="scrubber-row">
+                    <strong id="live-confirm-label">Multi-frame confirmation: 0 / 3 frames</strong>
+                    <span id="live-roi-status" class="muted">Monitoring full frame</span>
+                  </div>
+                  <progress id="live-confirm-progress" value="0" max="3" aria-label="Live confirmation frames"></progress>
+                </div>
+              </div>
+
+              <div class="info-box">
+                <h2>Live Detection Feed</h2>
+                <p class="muted" style="margin-top:0;">
+                  Use <strong>Draw Watch Zone</strong> to restrict alerts to a specific region (e.g. ignore bright windows), and adjust the confidence slider live.
+                </p>
+                <ul id="live-log" class="live-log">
+                  <li class="muted">No live detections yet.</li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- IP / RTSP CAMERA STREAMS -->
+            <div class="streams-section">
+              <div class="toolbar">
+                <strong>Background IP / RTSP Camera Streams</strong>
+                <span class="muted">Monitors RTSP / MJPEG cameras continuously on the server even when this tab is closed (max 4 streams)</span>
+              </div>
+              <form id="stream-form" class="live-controls">
+                <input id="stream-camera-id" type="text" placeholder="Camera ID (e.g. lab-cam-1)" maxlength="64" size="18" required>
+                <input id="stream-url" type="url" placeholder="rtsp://... or http://192.168.x.x:8080/video" style="flex:1 1 280px;" required>
+                <label>
+                  Interval (s):
+                  <input id="stream-interval" type="number" value="1.0" min="0.25" max="10" step="0.25" style="width:72px;">
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;">
+                  <input id="stream-record" type="checkbox" checked>
+                  Record &amp; Alert
+                </label>
+                <button id="stream-add-btn" type="submit">Start Stream</button>
+              </form>
+              <div id="stream-error" class="error-text" role="status" aria-live="polite"></div>
+              <div id="streams-grid" class="streams-grid"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: ANALYTICS & PERIODIC REPORTS -->
+        <section id="panel-analytics" role="tabpanel" aria-labelledby="tab-analytics" hidden="until-found">
+          <div class="panel-body">
+            <div class="analytics-grid">
+              <div class="info-box">
+                <h2>Daily Incidents (Last 14 Days)</h2>
+                <div class="muted" style="margin-bottom:0.4rem;">Red = Fire &bull; Amber = Smoke</div>
+                <canvas id="chart-daily" class="chart-canvas" aria-label="Daily incidents bar chart"></canvas>
+              </div>
+              <div class="info-box">
+                <h2>Detection Confidence Distribution</h2>
+                <div class="muted" style="margin-bottom:0.4rem;">Number of incidents per confidence band</div>
+                <canvas id="chart-conf" class="chart-canvas" aria-label="Confidence distribution bar chart"></canvas>
+              </div>
+              <div class="info-box">
+                <h2>Human Triage &amp; Top Sources</h2>
+                <div id="analytics-triage" class="muted">Loading…</div>
+                <h3 style="margin-top:0.85rem;">Most Active Cameras / Videos</h3>
+                <ul id="analytics-sources" class="det-list"></ul>
+              </div>
+            </div>
+
+            <div class="info-box">
+              <div class="toolbar">
+                <div>
+                  <h2 style="margin:0;">Ollama Periodic Surveillance Reports</h2>
+                  <div class="muted">Generate a grounded narrative summary of incidents over a chosen period</div>
+                </div>
+                <div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
+                  <button type="button" class="small periodic-btn" data-hours="24">Generate Last 24h</button>
+                  <button type="button" class="small secondary periodic-btn" data-hours="168">Generate Last 7 Days</button>
+                  <button type="button" class="small secondary periodic-btn" data-hours="720">Generate Last 30 Days</button>
+                </div>
+              </div>
+              <div id="periodic-progress-wrap" hidden style="margin:0.5rem 0;">
+                <span id="periodic-status" class="muted" role="status" aria-live="polite">Generating periodic report with Ollama…</span>
+                <progress id="periodic-progress" aria-label="Periodic report progress"></progress>
+              </div>
+              <div id="periodic-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: SAFETY ASSISTANT -->
+        <section id="panel-assistant" role="tabpanel" aria-labelledby="tab-assistant" hidden="until-found">
+          <div class="panel-body">
+            <form id="assistant-form" class="assistant-form">
+              <label for="assistant-input" class="muted" style="width:100%;">
+                Ask about recorded incidents or local safety guidelines (powered by Ollama):
+              </label>
+              <input id="assistant-input" type="text" placeholder="e.g., What should operators do when a smoke candidate is detected?" maxlength="1000" required>
+              <button id="assistant-submit" type="submit">Ask Assistant</button>
+            </form>
+            <div class="jump-chips" style="margin-bottom:0.85rem;">
+              <button type="button" class="chip assistant-sample">How many smoke incidents?</button>
+              <button type="button" class="chip assistant-sample">How many fire incidents?</button>
+              <button type="button" class="chip assistant-sample">What should operators do when a smoke candidate is detected?</button>
+            </div>
+            <div id="assistant-output" class="assistant-answer" aria-live="polite" hidden>
+              <div id="assistant-text"></div>
+              <div id="assistant-meta" class="muted"></div>
+              <div id="assistant-incidents" class="jump-chips"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- VISUAL VIDEO & INCIDENT INSPECTOR MODAL -->
+    <dialog id="inspector-dialog" closedby="any" aria-labelledby="inspector-title">
+      <div class="dialog-head">
+        <h1 id="inspector-title">Visual Incident &amp; Video Inspector</h1>
+        <form method="dialog">
+          <button type="submit" class="secondary small">Close</button>
+        </form>
+      </div>
+      <div class="dialog-body">
+        <div class="stage" id="inspector-stage">
+          <img id="inspector-img" alt="Annotated video frame with fire and smoke detections">
+          <video id="inspector-video" controls hidden></video>
+          <canvas id="inspector-canvas" hidden></canvas>
+          <div id="inspector-stage-badge" class="stage-badge">Loading frame…</div>
+        </div>
+
+        <div id="inspector-scrubber" class="scrubber-controls" hidden>
+          <div class="scrubber-row">
+            <div>
+              <strong id="inspector-time-label">0:00.0 / 0:00.0</strong>
+              <span class="muted" style="margin-left:0.5rem;">Red = Fire &bull; Amber = Smoke</span>
+            </div>
+            <div style="display:flex;gap:0.35rem;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="secondary small" id="step-back-2">-2s</button>
+              <button type="button" class="secondary small" id="step-back-half">-0.5s</button>
+              <button type="button" class="secondary small" id="step-fwd-half">+0.5s</button>
+              <button type="button" class="secondary small" id="step-fwd-2">+2s</button>
+              <button type="button" class="secondary small" id="toggle-playback-mode" hidden>Video Playback</button>
+              <button type="button" class="small" id="download-annotated-mp4">Download Annotated MP4</button>
+            </div>
+          </div>
+
+          <div class="conf-chart-wrap" title="Click anywhere on the confidence curve to jump to that timestamp">
+            <canvas id="inspector-conf-chart"></canvas>
+          </div>
+
+          <div id="inspector-timeline-track" class="timeline-track large" title="Click anywhere to jump to that part of the video">
+            <div id="inspector-playhead" class="timeline-playhead" style="left:0%;"></div>
+          </div>
+
+          <input id="inspector-range" class="scrubber-range" type="range" min="0" max="10" step="0.25" value="0" aria-label="Video timestamp scrubber">
+
+          <div class="scrubber-row">
+            <label style="display:inline-flex;align-items:center;gap:0.35rem;font-size:0.85rem;">
+              <input id="inspector-detect-live" type="checkbox" checked>
+              Run live detector if frame has no saved box
+            </label>
+            <span id="inspector-frame-info" class="muted"></span>
+          </div>
+
+          <div>
+            <div class="muted" style="margin-bottom:0.35rem;">Jump directly to detected fire / smoke moments:</div>
+            <div id="inspector-jumps" class="jump-chips"></div>
+          </div>
+        </div>
+
+        <!-- HUMAN TRIAGE / FALSE-ALARM FEEDBACK -->
+        <div id="inspector-triage" class="triage-panel" hidden>
+          <div class="scrubber-row">
+            <strong>Operator Triage &amp; False-Alarm Feedback</strong>
+            <span id="triage-current-badge"></span>
+          </div>
+          <div class="triage-row">
+            <button type="button" class="small success" id="triage-confirm">Confirm Real Detection</button>
+            <button type="button" class="small danger" id="triage-false">Mark False Alarm</button>
+            <button type="button" class="small secondary" id="triage-open">Reset to Open</button>
+            <input id="triage-note" type="text" placeholder="Optional note (e.g., steam, bright reflection, real flame)…" maxlength="500">
+          </div>
+          <div id="triage-msg" class="muted" role="status" aria-live="polite"></div>
+        </div>
+
+        <div class="inspector-cols">
+          <div class="info-box">
+            <h2>Detected Regions &amp; Metadata</h2>
+            <ul id="inspector-detections" class="det-list"></ul>
+          </div>
+          <div class="info-box">
+            <h2>Ollama Incident Report</h2>
+            <div id="inspector-report" class="muted">Select an incident to view its generated report.</div>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <script>
+      let apiToken = "";
+      let loadedIncidents = [];
+      let loadedAnalyses = [];
+      let analyticsData = null;
+      const activeBlobUrls = new Set();
+
+      const statusBox = document.querySelector("#status");
+      const authBox = document.querySelector("#auth");
+      const incidentBody = document.querySelector("#incidents");
+      const analysesSection = document.querySelector("#analyses-section");
+      const analysesGrid = document.querySelector("#analyses-grid");
+      const healthPills = document.querySelector("#health-pills");
+
+      const authHeaders = () => (apiToken ? { Authorization: `Bearer ${apiToken}` } : {});
+      const trackBlobUrl = url => { activeBlobUrls.add(url); return url; };
+      function clearTrackedBlobs() {
+        for (const url of activeBlobUrls) URL.revokeObjectURL(url);
+        activeBlobUrls.clear();
+      }
+
+      function formatTime(seconds) {
+        const s = Math.max(0, Number(seconds) || 0);
+        const mins = Math.floor(s / 60);
+        const rem = (s % 60).toFixed(1).padStart(4, "0");
+        return `${mins}:${rem}`;
+      }
+
+      function formatDate(iso) {
+        if (!iso) return "—";
+        const parsed = new Date(iso);
+        return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleString();
+      }
+
+      function pill(text, kind = "neutral") {
+        const span = document.createElement("span");
+        span.className = `pill pill-${kind}`;
+        span.textContent = text;
+        return span;
+      }
+
+      function labelKind(label) {
+        const norm = String(label || "").toLowerCase();
+        if (norm.includes("fire") || norm.includes("flame")) return "fire";
+        if (norm.includes("smoke")) return "smoke";
+        return "neutral";
+      }
+
+      function reviewPill(status) {
+        if (status === "confirmed") return pill("CONFIRMED", "ok");
+        if (status === "false_alarm") return pill("FALSE ALARM", "fire");
+        return pill("OPEN", "neutral");
+      }
+
+      async function request(url, options = {}) {
+        const response = await fetch(url, {
+          ...options,
+          headers: { ...authHeaders(), ...(options.headers || {}) }
+        });
+        if (response.status === 401) {
+          authBox.hidden = false;
+          throw new Error("API access token required. Enter it above; it is not saved.");
+        }
+        if (!response.ok) {
+          let detail = `Request failed (${response.status})`;
+          try {
+            const err = await response.json();
+            if (err && err.detail) detail = err.detail;
+          } catch {}
+          throw new Error(detail);
+        }
+        return response;
+      }
+
+      /* ===================== TABS (Modern Web Guidance) ===================== */
+      const tabs = [...document.querySelectorAll('[role="tab"]')];
+      const panels = [
+        document.querySelector("#panel-incidents"),
+        document.querySelector("#panel-live"),
+        document.querySelector("#panel-analytics"),
+        document.querySelector("#panel-assistant")
+      ];
+
+      function selectTab(index, moveFocus = false) {
+        tabs.forEach((tab, idx) => {
+          const selected = idx === index;
+          tab.setAttribute("aria-selected", String(selected));
+          tab.tabIndex = selected ? 0 : -1;
+          if (selected) panels[idx].removeAttribute("hidden");
+          else panels[idx].setAttribute("hidden", "until-found");
+        });
+        if (moveFocus) tabs[index].focus();
+        if (index === 1) loadStreams();
+        if (index === 2) loadAnalyticsAndReports();
+      }
+
+      tabs.forEach((tab, idx) => {
+        tab.tabIndex = idx === 0 ? 0 : -1;
+        tab.addEventListener("click", () => selectTab(idx));
+        tab.addEventListener("keydown", event => {
+          if (event.key === "ArrowRight") { event.preventDefault(); selectTab((idx + 1) % tabs.length, true); }
+          else if (event.key === "ArrowLeft") { event.preventDefault(); selectTab((idx - 1 + tabs.length) % tabs.length, true); }
+          else if (event.key === "Home") { event.preventDefault(); selectTab(0, true); }
+          else if (event.key === "End") { event.preventDefault(); selectTab(tabs.length - 1, true); }
+        });
+      });
+      panels.forEach((panel, idx) => panel.addEventListener("beforematch", () => selectTab(idx)));
+
+      /* ===================== DIALOG LIGHT-DISMISS FALLBACK ===================== */
+      const inspectorDialog = document.querySelector("#inspector-dialog");
+      if (!("closedBy" in HTMLDialogElement.prototype)) {
+        const outside = (e, dialog) => {
+          const r = dialog.getBoundingClientRect();
+          return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+        };
+        let pressedOutside = false;
+        inspectorDialog.addEventListener("pointerdown", e => { pressedOutside = outside(e, inspectorDialog); });
+        inspectorDialog.addEventListener("pointerup", e => {
+          if (pressedOutside && outside(e, inspectorDialog)) inspectorDialog.close();
+        });
+      }
+
+      /* ===================== DASHBOARD DATA & FILTERING ===================== */
+      const filterSearch = document.querySelector("#filter-search");
+      const filterLabel = document.querySelector("#filter-label");
+      const filterReview = document.querySelector("#filter-review");
+
+      function buildFilterParams() {
+        const params = new URLSearchParams();
+        if (filterLabel.value) params.set("label", filterLabel.value);
+        if (filterReview.value) params.set("review_status", filterReview.value);
+        if (filterSearch.value.trim()) params.set("q", filterSearch.value.trim());
+        return params;
+      }
+
+      function buildTimelineBar(trackEl, points, durationSeconds, incidents = []) {
+        trackEl.querySelectorAll(".timeline-seg").forEach(el => el.remove());
+        const duration = Math.max(Number(durationSeconds) || 0, 1);
+        const items = points && points.length
+          ? points
+          : incidents.map(inc => ({
+              t: inc.timestamp_seconds || 0,
+              detections: inc.detections || [{ label: inc.label, confidence: inc.confidence }]
+            }));
+        for (const point of items) {
+          const leftPct = Math.max(0, Math.min(98, (Number(point.t || 0) / duration) * 100));
+          const widthPct = Math.max(1.5, Math.min(100 - leftPct, (0.6 / duration) * 100));
+          const labels = new Set((point.detections || []).map(d => labelKind(d.label)));
+          const seg = document.createElement("span");
+          seg.className = `timeline-seg ${labels.has("fire") ? "fire" : "smoke"}`;
+          seg.style.left = `${leftPct}%`;
+          seg.style.width = `${widthPct}%`;
+          trackEl.append(seg);
+        }
+      }
+
+      function renderHealthPills(health) {
+        healthPills.replaceChildren();
+        const add = (text, cls = "") => {
+          const s = document.createElement("span");
+          s.className = `pill pill-header ${cls}`;
+          s.textContent = text;
+          healthPills.append(s);
+        };
+        add(health.model_ready ? "Model: Ready" : "Model: Missing", health.model_ready ? "ok" : "warn");
+        add(health.notifications_configured ? "Alerts: Photo + Text" : "Alerts: Off", health.notifications_configured ? "ok" : "warn");
+        add(health.genai_enabled ? "Ollama: Enabled" : "Ollama: Off", health.genai_enabled ? "ok" : "");
+      }
+
+      function renderAnalysesGrid() {
+        analysesGrid.replaceChildren();
+        if (!loadedAnalyses.length) {
+          analysesSection.hidden = true;
+          return;
+        }
+        analysesSection.hidden = false;
+        for (const analysis of loadedAnalyses.slice(0, 8)) {
+          const card = document.createElement("div");
+          card.className = "analysis-card";
+          const title = document.createElement("div");
+          title.className = "analysis-title";
+          title.title = analysis.video_name;
+          title.textContent = analysis.video_name;
+          const meta = document.createElement("div");
+          meta.className = "muted";
+          meta.textContent = `${analysis.status} • ${analysis.duration_seconds ? formatTime(analysis.duration_seconds) : "—"} • ${analysis.incident_count || 0} incident(s)`;
+          const track = document.createElement("div");
+          track.className = "timeline-track";
+          buildTimelineBar(track, analysis.timeline || [], analysis.duration_seconds || 1);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "secondary small";
+          btn.textContent = analysis.has_video ? "Inspect video timeline" : "View summary";
+          btn.addEventListener("click", () => openAnalysisInspector(analysis.id));
+          card.append(title, meta, track, btn);
+          analysesGrid.append(card);
+        }
+      }
+
+      async function loadIncidents() {
+        statusBox.classList.remove("error-text");
+        statusBox.textContent = "Loading service, videos, and incidents…";
+        try {
+          const health = await (await fetch("/health")).json();
+          renderHealthPills(health);
+
+          const params = buildFilterParams();
+          params.set("limit", "100");
+          const [incRes, anaRes, statRes] = await Promise.all([
+            request(`/api/v1/incidents?${params.toString()}`),
+            request("/api/v1/analyses?limit=20"),
+            request("/api/v1/analytics/summary?days=14")
+          ]);
+          loadedIncidents = await incRes.json();
+          loadedAnalyses = await anaRes.json();
+          analyticsData = await statRes.json();
+          authBox.hidden = true;
+
+          document.querySelector("#kpi-total").textContent = String(analyticsData.total_incidents);
+          document.querySelector("#kpi-fire").textContent = String(analyticsData.fire_incidents);
+          document.querySelector("#kpi-smoke").textContent = String(analyticsData.smoke_incidents);
+          document.querySelector("#kpi-videos").textContent = String(analyticsData.total_analyses);
+          const farEl = document.querySelector("#kpi-far");
+          const farSub = document.querySelector("#kpi-far-sub");
+          if (analyticsData.false_alarm_rate === null) {
+            farEl.textContent = "—";
+            farSub.textContent = `${analyticsData.review_counts.open} open to review`;
+          } else {
+            farEl.textContent = `${(analyticsData.false_alarm_rate * 100).toFixed(1)}%`;
+            farSub.textContent = `${analyticsData.review_counts.false_alarm}/${analyticsData.reviewed_total} reviewed`;
+          }
+
+          statusBox.textContent =
+            `API ${health.status} • Model ${health.model_ready ? "ready" : "missing"} • ` +
+            `Showing ${loadedIncidents.length} matching incident(s) and ${loadedAnalyses.length} analyzed video(s).`;
+
+          renderAnalysesGrid();
+          clearTrackedBlobs();
+          incidentBody.replaceChildren();
+          if (!loadedIncidents.length) {
+            const row = document.createElement("tr");
+            const empty = document.createElement("td");
+            empty.colSpan = 7;
+            empty.className = "muted";
+            empty.textContent = "No matching incidents found.";
+            row.append(empty);
+            incidentBody.append(row);
+            return;
+          }
+          for (const incident of loadedIncidents) incidentBody.append(renderIncidentRow(incident));
+        } catch (error) {
+          statusBox.classList.add("error-text");
+          statusBox.textContent = error.message;
+        }
+      }
+
+      function renderIncidentRow(incident) {
+        const row = document.createElement("tr");
+
+        const thumbTd = document.createElement("td");
+        const thumbBtn = document.createElement("button");
+        thumbBtn.type = "button";
+        thumbBtn.className = "thumb-btn";
+        thumbBtn.setAttribute("aria-label", `Inspect ${incident.video_name || incident.camera_id}`);
+        if (incident.evidence_path) {
+          const img = document.createElement("img");
+          img.alt = `${incident.label} evidence frame`;
+          thumbBtn.append(img);
+          request(`/api/v1/incidents/${encodeURIComponent(incident.id)}/evidence`)
+            .then(r => r.blob())
+            .then(blob => { img.src = trackBlobUrl(URL.createObjectURL(blob)); })
+            .catch(() => {
+              thumbBtn.replaceChildren();
+              const span = document.createElement("span");
+              span.className = "thumb-empty";
+              span.textContent = "Preview N/A";
+              thumbBtn.append(span);
+            });
+        } else {
+          const span = document.createElement("span");
+          span.className = "thumb-empty";
+          span.textContent = "No frame";
+          thumbBtn.append(span);
+        }
+        thumbBtn.addEventListener("click", () => openIncidentInspector(incident));
+        thumbTd.append(thumbBtn);
+        row.append(thumbTd);
+
+        const occTd = document.createElement("td");
+        const occDate = document.createElement("div");
+        occDate.textContent = formatDate(incident.occurred_at);
+        const occTime = document.createElement("div");
+        occTime.className = "muted";
+        occTime.textContent = incident.analysis_id
+          ? `Video @ ${formatTime(incident.timestamp_seconds)} (frame #${incident.frame_index})`
+          : `Live / Event (frame #${incident.frame_index})`;
+        occTd.append(occDate, occTime);
+        row.append(occTd);
+
+        const srcTd = document.createElement("td");
+        srcTd.textContent = incident.video_name || incident.camera_id;
+        row.append(srcTd);
+
+        const findTd = document.createElement("td");
+        const dets = incident.detections && incident.detections.length
+          ? incident.detections
+          : [{ label: incident.label, confidence: incident.confidence }];
+        const wrap = document.createElement("div");
+        wrap.style.display = "flex";
+        wrap.style.gap = "0.3rem";
+        wrap.style.flexWrap = "wrap";
+        for (const d of dets) {
+          wrap.append(pill(`${String(d.label).toUpperCase()} ${(Number(d.confidence) * 100).toFixed(0)}%`, labelKind(d.label)));
+        }
+        wrap.append(reviewPill(incident.review_status || "open"));
+        findTd.append(wrap);
+        if (incident.review_note) {
+          const noteDiv = document.createElement("div");
+          noteDiv.className = "muted";
+          noteDiv.style.marginTop = "0.25rem";
+          noteDiv.textContent = `Note: ${incident.review_note}`;
+          findTd.append(noteDiv);
+        }
+        row.append(findTd);
+
+        const confTd = document.createElement("td");
+        const confWrap = document.createElement("div");
+        confWrap.className = "conf-wrap";
+        const confPct = document.createElement("strong");
+        confPct.textContent = `${(Number(incident.confidence || 0) * 100).toFixed(1)}%`;
+        const bar = document.createElement("progress");
+        bar.max = 100;
+        bar.value = Math.round(Number(incident.confidence || 0) * 100);
+        bar.style.setProperty("--progress-bar-fill", labelKind(incident.label) === "fire" ? "var(--fire)" : "var(--smoke)");
+        bar.setAttribute("aria-label", `Confidence ${(Number(incident.confidence || 0) * 100).toFixed(1)} percent`);
+        confWrap.append(confPct, bar);
+        confTd.append(confWrap);
+        row.append(confTd);
+
+        const notifTd = document.createElement("td");
+        const latestByChannel = new Map();
+        for (const n of incident.notifications || []) latestByChannel.set(n.channel, n);
+        const latest = [...latestByChannel.values()];
+        if (!latest.length) {
+          notifTd.append(pill("None recorded", "neutral"));
+        } else {
+          const nWrap = document.createElement("div");
+          nWrap.style.display = "flex";
+          nWrap.style.gap = "0.3rem";
+          nWrap.style.flexWrap = "wrap";
+          for (const item of latest) {
+            const kind = item.status === "sent" || item.status === "accepted"
+              ? "ok"
+              : item.status === "failed" ? "fire" : "neutral";
+            nWrap.append(pill(`${item.channel}: ${item.status}`, kind));
+          }
+          notifTd.append(nWrap);
+        }
+        row.append(notifTd);
+
+        const actTd = document.createElement("td");
+        const actWrap = document.createElement("div");
+        actWrap.className = "actions-cell";
+        const inspectBtn = document.createElement("button");
+        inspectBtn.type = "button";
+        inspectBtn.className = "small";
+        inspectBtn.textContent = incident.analysis_id ? "Inspect & Triage" : "Details & Triage";
+        inspectBtn.addEventListener("click", () => openIncidentInspector(incident));
+        actWrap.append(inspectBtn);
+
+        const failed = latest.some(item => item.status === "failed" || item.status === "not_configured");
+        if (failed) {
+          const retryBtn = document.createElement("button");
+          retryBtn.type = "button";
+          retryBtn.className = "secondary small";
+          retryBtn.textContent = "Retry failed alert";
+          retryBtn.addEventListener("click", async () => {
+            retryBtn.disabled = true;
+            try {
+              await request(`/api/v1/incidents/${encodeURIComponent(incident.id)}/notifications/retry`, { method: "POST" });
+              await loadIncidents();
+            } catch (error) {
+              statusBox.classList.add("error-text");
+              statusBox.textContent = error.message;
+              retryBtn.disabled = false;
+            }
+          });
+          actWrap.append(retryBtn);
+        }
+        actTd.append(actWrap);
+        row.append(actTd);
+
+        return row;
+      }
+
+      document.querySelector("#filter-apply").addEventListener("click", loadIncidents);
+      filterLabel.addEventListener("change", loadIncidents);
+      filterReview.addEventListener("change", loadIncidents);
+      filterSearch.addEventListener("keydown", e => { if (e.key === "Enter") loadIncidents(); });
+
+      async function downloadExport(format) {
+        const params = buildFilterParams();
+        params.set("format", format);
+        try {
+          const res = await request(`/api/v1/incidents/export?${params.toString()}`);
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = format === "json" ? "fire_smoke_incidents.json" : "fire_smoke_incidents.csv";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+        } catch (error) {
+          statusBox.classList.add("error-text");
+          statusBox.textContent = error.message;
+        }
+      }
+      document.querySelector("#export-csv").addEventListener("click", () => downloadExport("csv"));
+      document.querySelector("#export-json").addEventListener("click", () => downloadExport("json"));
+
+      /* ===================== UPLOAD & ANALYZE VIDEO ===================== */
+      const uploadForm = document.querySelector("#upload-form");
+      const videoFileInput = document.querySelector("#video-file");
+      const uploadBtn = document.querySelector("#upload-btn");
+      const uploadWrap = document.querySelector("#upload-progress-wrap");
+      const uploadStatus = document.querySelector("#upload-status");
+      const uploadProgress = document.querySelector("#upload-progress");
+
+      uploadForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        const file = videoFileInput.files && videoFileInput.files[0];
+        if (!file) {
+          uploadWrap.hidden = false;
+          uploadStatus.textContent = "Please choose a video file first.";
+          return;
+        }
+        uploadBtn.disabled = true;
+        uploadWrap.hidden = false;
+        uploadProgress.removeAttribute("value");
+        uploadStatus.textContent = `Uploading ${file.name}…`;
+        try {
+          const body = new FormData();
+          body.append("file", file);
+          const accepted = await (await request("/api/v1/analyses", { method: "POST", body })).json();
+          const analysisId = accepted.analysis_id;
+          uploadStatus.textContent = `Analyzing ${file.name} for fire and smoke…`;
+          let analysis = null;
+          for (let attempt = 0; attempt < 240; attempt += 1) {
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            analysis = await (await request(`/api/v1/analyses/${encodeURIComponent(analysisId)}`)).json();
+            if (analysis.status === "completed" || analysis.status === "failed") break;
+          }
+          if (!analysis) throw new Error("Analysis timed out.");
+          if (analysis.status === "failed") throw new Error(analysis.error || "Video analysis failed.");
+          uploadProgress.max = 100;
+          uploadProgress.value = 100;
+          uploadStatus.textContent =
+            `Done! Found ${(analysis.incidents || []).length} incident(s) and ${(analysis.timeline || []).length} timeline point(s).`;
+          videoFileInput.value = "";
+          await loadIncidents();
+          openAnalysisInspector(analysisId);
+        } catch (error) {
+          uploadStatus.textContent = `Error: ${error.message}`;
+        } finally {
+          uploadBtn.disabled = false;
+        }
+      });
+
+      /* ===================== VISUAL INSPECTOR + CONFIDENCE CURVE + MP4 EXPORT + TRIAGE ===================== */
+      const inspectorTitle = document.querySelector("#inspector-title");
+      const inspectorImg = document.querySelector("#inspector-img");
+      const inspectorVideo = document.querySelector("#inspector-video");
+      const inspectorCanvas = document.querySelector("#inspector-canvas");
+      const inspectorStageBadge = document.querySelector("#inspector-stage-badge");
+      const inspectorScrubber = document.querySelector("#inspector-scrubber");
+      const inspectorTimeLabel = document.querySelector("#inspector-time-label");
+      const inspectorTrack = document.querySelector("#inspector-timeline-track");
+      const inspectorPlayhead = document.querySelector("#inspector-playhead");
+      const inspectorRange = document.querySelector("#inspector-range");
+      const inspectorConfChart = document.querySelector("#inspector-conf-chart");
+      const inspectorJumps = document.querySelector("#inspector-jumps");
+      const inspectorDetectLive = document.querySelector("#inspector-detect-live");
+      const inspectorFrameInfo = document.querySelector("#inspector-frame-info");
+      const inspectorDetections = document.querySelector("#inspector-detections");
+      const inspectorReport = document.querySelector("#inspector-report");
+      const togglePlaybackBtn = document.querySelector("#toggle-playback-mode");
+      const downloadMp4Btn = document.querySelector("#download-annotated-mp4");
+      const triageBox = document.querySelector("#inspector-triage");
+      const triageBadge = document.querySelector("#triage-current-badge");
+      const triageNote = document.querySelector("#triage-note");
+      const triageMsg = document.querySelector("#triage-msg");
+
+      let inspectorState = {
+        analysis: null,
+        incident: null,
+        duration: 0,
+        currentTime: 0,
+        videoMode: false,
+        frameBlobUrl: null,
+        videoBlobUrl: null,
+        frameReqSeq: 0
+      };
+
+      function cleanupInspectorMedia() {
+        inspectorVideo.pause();
+        inspectorVideo.removeAttribute("src");
+        inspectorVideo.load();
+        if (inspectorState.frameBlobUrl) { URL.revokeObjectURL(inspectorState.frameBlobUrl); inspectorState.frameBlobUrl = null; }
+        if (inspectorState.videoBlobUrl) { URL.revokeObjectURL(inspectorState.videoBlobUrl); inspectorState.videoBlobUrl = null; }
+      }
+      inspectorDialog.addEventListener("close", () => { inspectorDialog.returnValue = ""; cleanupInspectorMedia(); });
+
+      function drawConfidenceCurve() {
+        const canvas = inspectorConfChart;
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width) return;
+        canvas.width = rect.width;
+        canvas.height = 84;
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const padL = 32, padR = 8, padT = 8, padB = 18;
+        const w = canvas.width - padL - padR;
+        const h = canvas.height - padT - padB;
+        const dur = Math.max(inspectorState.duration || 1, 0.1);
+
+        // Horizontal grid lines (50%, 100%)
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.22)";
+        ctx.lineWidth = 1;
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "10px system-ui, sans-serif";
+        for (const pct of [0, 0.5, 1]) {
+          const y = padT + h * (1 - pct);
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(padL + w, y);
+          ctx.stroke();
+          ctx.fillText(`${Math.round(pct * 100)}%`, 2, y + 3);
+        }
+
+        const timeline = (inspectorState.analysis && inspectorState.analysis.timeline) || [];
+        const drawSeries = (kind, color) => {
+          const pts = [];
+          for (const entry of timeline) {
+            let peak = 0;
+            for (const det of entry.detections || []) {
+              if (labelKind(det.label) === kind) peak = Math.max(peak, Number(det.confidence) || 0);
+            }
+            if (peak > 0) pts.push({ t: Number(entry.t) || 0, c: peak });
+          }
+          if (!pts.length) return;
+          ctx.strokeStyle = color;
+          ctx.fillStyle = color;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          pts.forEach((p, idx) => {
+            const x = padL + (Math.min(dur, p.t) / dur) * w;
+            const y = padT + (1 - Math.min(1, p.c)) * h;
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          for (const p of pts) {
+            const x = padL + (Math.min(dur, p.t) / dur) * w;
+            const y = padT + (1 - Math.min(1, p.c)) * h;
+            ctx.beginPath();
+            ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        };
+        drawSeries("smoke", "#f59e0b");
+        drawSeries("fire", "#ef4444");
+
+        // Playhead line
+        const px = padL + (Math.min(dur, inspectorState.currentTime) / dur) * w;
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px, padT);
+        ctx.lineTo(px, padT + h);
+        ctx.stroke();
+      }
+
+      inspectorConfChart.addEventListener("click", event => {
+        const rect = inspectorConfChart.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left - 32) / Math.max(1, rect.width - 40)));
+        jumpInspectorTo(ratio * (inspectorState.duration || 0));
+      });
+
+      function updatePlayhead(t) {
+        const dur = Math.max(inspectorState.duration || 0, 0.1);
+        const clamped = Math.max(0, Math.min(dur, Number(t) || 0));
+        inspectorState.currentTime = clamped;
+        inspectorRange.value = String(clamped);
+        inspectorPlayhead.style.left = `${(clamped / dur) * 100}%`;
+        inspectorTimeLabel.textContent = `${formatTime(clamped)} / ${formatTime(inspectorState.duration)}`;
+        drawConfidenceCurve();
+      }
+
+      async function loadScrubberFrame(t) {
+        if (!inspectorState.analysis || !inspectorState.analysis.has_video) return;
+        updatePlayhead(t);
+        const seq = ++inspectorState.frameReqSeq;
+        inspectorStageBadge.textContent = `Loading frame @ ${formatTime(inspectorState.currentTime)}…`;
+        const detectFlag = inspectorDetectLive.checked ? "true" : "false";
+        const url =
+          `/api/v1/analyses/${encodeURIComponent(inspectorState.analysis.id)}/frame` +
+          `?t=${encodeURIComponent(inspectorState.currentTime.toFixed(2))}&annotate=true&detect=${detectFlag}`;
+        try {
+          const response = await request(url);
+          if (seq !== inspectorState.frameReqSeq) return;
+          const actualT = Number(response.headers.get("X-Frame-Timestamp") || inspectorState.currentTime);
+          const detCount = Number(response.headers.get("X-Detection-Count") || 0);
+          const blobUrl = URL.createObjectURL(await response.blob());
+          if (inspectorState.frameBlobUrl) URL.revokeObjectURL(inspectorState.frameBlobUrl);
+          inspectorState.frameBlobUrl = blobUrl;
+          inspectorImg.src = blobUrl;
+          inspectorImg.hidden = false;
+          inspectorVideo.hidden = true;
+          inspectorCanvas.hidden = true;
+          inspectorStageBadge.textContent = detCount > 0
+            ? `Frame @ ${formatTime(actualT)} • ${detCount} detection box(es)`
+            : `Frame @ ${formatTime(actualT)} • Clear`;
+          inspectorFrameInfo.textContent = `Showing extracted frame @ ${formatTime(actualT)}`;
+        } catch (error) {
+          inspectorStageBadge.textContent = `Frame unavailable: ${error.message}`;
+        }
+      }
+
+      function getMediaContentRect(canvas, mediaEl, frameW, frameH) {
+        const rect = mediaEl.getBoundingClientRect();
+        const srcW = frameW || mediaEl.videoWidth || rect.width || 1;
+        const srcH = frameH || mediaEl.videoHeight || rect.height || 1;
+        const scale = Math.min(rect.width / srcW, rect.height / srcH);
+        const drawW = srcW * scale;
+        const drawH = srcH * scale;
+        return {
+          rect,
+          srcW,
+          srcH,
+          scale,
+          drawW,
+          drawH,
+          offsetX: (rect.width - drawW) / 2,
+          offsetY: (rect.height - drawH) / 2
+        };
+      }
+
+      function drawOverlayBoxes(canvas, mediaEl, detections, frameW, frameH, roi = null) {
+        const geom = getMediaContentRect(canvas, mediaEl, frameW, frameH);
+        if (!geom.rect.width || !geom.rect.height) return;
+        canvas.width = geom.rect.width;
+        canvas.height = geom.rect.height;
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Draw Watch Zone (ROI) if configured
+        if (roi && roi.length === 4) {
+          const zx = geom.offsetX + roi[0] * geom.drawW;
+          const zy = geom.offsetY + roi[1] * geom.drawH;
+          const zw = (roi[2] - roi[0]) * geom.drawW;
+          const zh = (roi[3] - roi[1]) * geom.drawH;
+
+          // Subtle mask outside watch zone
+          ctx.fillStyle = "rgba(2, 6, 23, 0.42)";
+          ctx.fillRect(geom.offsetX, geom.offsetY, geom.drawW, Math.max(0, zy - geom.offsetY));
+          ctx.fillRect(geom.offsetX, zy + zh, geom.drawW, Math.max(0, geom.offsetY + geom.drawH - (zy + zh)));
+          ctx.fillRect(geom.offsetX, zy, Math.max(0, zx - geom.offsetX), zh);
+          ctx.fillRect(zx + zw, zy, Math.max(0, geom.offsetX + geom.drawW - (zx + zw)), zh);
+
+          ctx.save();
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([8, 5]);
+          ctx.strokeRect(zx, zy, zw, zh);
+          ctx.restore();
+          ctx.fillStyle = "#0284c7";
+          ctx.fillRect(zx, Math.max(0, zy - 20), 96, 20);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 11px system-ui, sans-serif";
+          ctx.fillText("WATCH ZONE", zx + 6, Math.max(14, zy - 6));
+        }
+
+        if (!detections || !detections.length) return;
+        ctx.lineWidth = 3;
+        ctx.font = "bold 13px system-ui, sans-serif";
+        for (const det of detections) {
+          if (!det.bbox || det.bbox.length !== 4) continue;
+          const [x1, y1, x2, y2] = det.bbox;
+          const rx = geom.offsetX + x1 * geom.scale;
+          const ry = geom.offsetY + y1 * geom.scale;
+          const rw = (x2 - x1) * geom.scale;
+          const rh = (y2 - y1) * geom.scale;
+          const isFire = labelKind(det.label) === "fire";
+          const color = isFire ? "#ef4444" : "#f59e0b";
+
+          ctx.strokeStyle = color;
+          ctx.fillStyle = isFire ? "rgba(239, 68, 68, 0.16)" : "rgba(245, 158, 11, 0.16)";
+          ctx.fillRect(rx, ry, rw, rh);
+          ctx.strokeRect(rx, ry, rw, rh);
+
+          const text = `${String(det.label).toUpperCase()} ${(Number(det.confidence) * 100).toFixed(0)}%`;
+          const tw = ctx.measureText(text).width + 12;
+          const ty = Math.max(22, ry);
+          ctx.fillStyle = color;
+          ctx.fillRect(rx, ty - 22, tw, 22);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(text, rx + 6, ty - 6);
+        }
+      }
+
+      inspectorVideo.addEventListener("timeupdate", () => {
+        if (!inspectorState.videoMode || !inspectorState.analysis) return;
+        const t = inspectorVideo.currentTime;
+        updatePlayhead(t);
+        const points = inspectorState.analysis.timeline || [];
+        let best = null, bestDelta = 0.75;
+        for (const p of points) {
+          const delta = Math.abs(Number(p.t) - t);
+          if (delta <= bestDelta) { bestDelta = delta; best = p; }
+        }
+        const dets = best ? best.detections : [];
+        drawOverlayBoxes(inspectorCanvas, inspectorVideo, dets, inspectorState.analysis.width, inspectorState.analysis.height);
+        inspectorStageBadge.textContent = dets.length
+          ? `Playing @ ${formatTime(t)} • ${dets.length} detection(s)`
+          : `Playing @ ${formatTime(t)}`;
+      });
+
+      async function setVideoPlaybackMode(enableVideo) {
+        if (!inspectorState.analysis || !inspectorState.analysis.browser_playable) return;
+        inspectorState.videoMode = enableVideo;
+        if (enableVideo) {
+          togglePlaybackBtn.textContent = "Frame Scrubber";
+          inspectorImg.hidden = true;
+          inspectorVideo.hidden = false;
+          inspectorCanvas.hidden = false;
+          if (!inspectorState.videoBlobUrl) {
+            inspectorStageBadge.textContent = "Loading video stream…";
+            const res = await request(`/api/v1/analyses/${encodeURIComponent(inspectorState.analysis.id)}/video`);
+            inspectorState.videoBlobUrl = URL.createObjectURL(await res.blob());
+            inspectorVideo.src = inspectorState.videoBlobUrl;
+          }
+          inspectorVideo.currentTime = inspectorState.currentTime;
+        } else {
+          togglePlaybackBtn.textContent = "Video Playback";
+          inspectorVideo.pause();
+          await loadScrubberFrame(inspectorState.currentTime);
+        }
+      }
+      togglePlaybackBtn.addEventListener("click", () => setVideoPlaybackMode(!inspectorState.videoMode));
+
+      downloadMp4Btn.addEventListener("click", async () => {
+        if (!inspectorState.analysis) return;
+        downloadMp4Btn.disabled = true;
+        const originalText = downloadMp4Btn.textContent;
+        downloadMp4Btn.textContent = "Rendering MP4…";
+        try {
+          const res = await request(`/api/v1/analyses/${encodeURIComponent(inspectorState.analysis.id)}/annotated-video`);
+          const blobUrl = URL.createObjectURL(await res.blob());
+          const a = document.createElement("a");
+          a.href = blobUrl;
+          a.download = `${inspectorState.analysis.video_name.replace(/\.[^.]+$/, "")}_annotated.mp4`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+        } catch (error) {
+          inspectorFrameInfo.textContent = `Export failed: ${error.message}`;
+        } finally {
+          downloadMp4Btn.textContent = originalText;
+          downloadMp4Btn.disabled = false;
+        }
+      });
+
+      function setupTriagePanel(incident) {
+        if (!incident) {
+          triageBox.hidden = true;
+          return;
+        }
+        triageBox.hidden = false;
+        triageBadge.replaceChildren(reviewPill(incident.review_status || "open"));
+        triageNote.value = incident.review_note || "";
+        triageMsg.textContent = incident.reviewed_at
+          ? `Last reviewed: ${formatDate(incident.reviewed_at)}`
+          : "Choose a review outcome to track accuracy and false-alarm rate.";
+      }
+
+      async function saveTriage(reviewStatus) {
+        const inc = inspectorState.incident;
+        if (!inc) return;
+        triageMsg.textContent = "Saving review…";
+        try {
+          const updated = await (await request(`/api/v1/incidents/${encodeURIComponent(inc.id)}/review`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ review_status: reviewStatus, review_note: triageNote.value })
+          })).json();
+          inspectorState.incident = { ...inc, ...updated };
+          setupTriagePanel(inspectorState.incident);
+          triageMsg.textContent = `Saved as ${reviewStatus.replace("_", " ")}!`;
+          await loadIncidents();
+        } catch (error) {
+          triageMsg.textContent = `Failed to save: ${error.message}`;
+        }
+      }
+      document.querySelector("#triage-confirm").addEventListener("click", () => saveTriage("confirmed"));
+      document.querySelector("#triage-false").addEventListener("click", () => saveTriage("false_alarm"));
+      document.querySelector("#triage-open").addEventListener("click", () => saveTriage("open"));
+
+      function renderInspectorDetections(incident, analysis) {
+        inspectorDetections.replaceChildren();
+        const items = [];
+        if (incident) {
+          for (const d of incident.detections || []) {
+            items.push({
+              label: d.label,
+              confidence: d.confidence,
+              bbox: d.bbox,
+              note: `Confirmed ${incident.positive_frames}/${incident.window_frames} frames • @ ${formatTime(incident.timestamp_seconds)}`
+            });
+          }
+        } else if (analysis && analysis.incidents && analysis.incidents.length) {
+          for (const inc of analysis.incidents) {
+            for (const d of inc.detections || []) {
+              items.push({
+                label: d.label,
+                confidence: d.confidence,
+                bbox: d.bbox,
+                note: `Incident @ ${formatTime(inc.timestamp_seconds)} (frame #${inc.frame_index})`
+              });
+            }
+          }
+        }
+        if (!items.length) {
+          const li = document.createElement("li");
+          li.className = "det-item muted";
+          li.textContent = "No confirmed fire or smoke detections recorded for this item.";
+          inspectorDetections.append(li);
+          return;
+        }
+        for (const item of items) {
+          const li = document.createElement("li");
+          li.className = "det-item";
+          const head = document.createElement("div");
+          head.append(pill(`${String(item.label).toUpperCase()} ${(Number(item.confidence) * 100).toFixed(1)}%`, labelKind(item.label)));
+          const meta = document.createElement("div");
+          meta.className = "muted";
+          meta.style.marginTop = "0.25rem";
+          meta.textContent = `${item.note} • ${item.bbox ? `Box [${item.bbox.join(", ")}]` : "Box N/A"}`;
+          li.append(head, meta);
+          inspectorDetections.append(li);
+        }
+      }
+
+      async function loadInspectorReport(incidentId) {
+        inspectorReport.replaceChildren();
+        if (!incidentId) { inspectorReport.textContent = "No incident selected for report."; return; }
+        inspectorReport.textContent = "Loading Ollama report…";
+        try {
+          const rep = await (await request(`/api/v1/incidents/${encodeURIComponent(incidentId)}/report`)).json();
+          inspectorReport.replaceChildren();
+          if (rep.status === "ready" && rep.content) {
+            const parsed = JSON.parse(rep.content);
+            const title = document.createElement("strong");
+            title.textContent = parsed.title || "Incident Report";
+            const summary = document.createElement("p");
+            summary.style.margin = "0.4rem 0";
+            summary.textContent = parsed.summary || "";
+            const note = document.createElement("p");
+            note.className = "muted";
+            note.style.margin = "0.35rem 0 0";
+            note.textContent = `${parsed.safety_note || ""} (Sources: ${(parsed.sources || []).join(", ") || "none"})`;
+            inspectorReport.append(title, summary, note);
+          } else {
+            const msg = document.createElement("div");
+            msg.textContent = `Report status: ${rep.status}${rep.error ? ` — ${rep.error}` : ""}`;
+            inspectorReport.append(msg);
+            if (rep.status === "failed" || rep.status === "not_requested") {
+              const regenBtn = document.createElement("button");
+              regenBtn.type = "button";
+              regenBtn.className = "secondary small";
+              regenBtn.style.marginTop = "0.5rem";
+              regenBtn.textContent = "Regenerate Ollama Report";
+              regenBtn.addEventListener("click", async () => {
+                regenBtn.disabled = true;
+                msg.textContent = "Queued regeneration with Ollama…";
+                try {
+                  await request(`/api/v1/incidents/${encodeURIComponent(incidentId)}/report/retry`, { method: "POST" });
+                  for (let i = 0; i < 40; i += 1) {
+                    await new Promise(r => setTimeout(r, 2000));
+                    const updated = await (await request(`/api/v1/incidents/${encodeURIComponent(incidentId)}/report`)).json();
+                    if (updated.status === "ready" || updated.status === "failed") {
+                      await loadInspectorReport(incidentId);
+                      return;
+                    }
+                  }
+                } catch (err) {
+                  msg.textContent = `Retry failed: ${err.message}`;
+                  regenBtn.disabled = false;
+                }
+              });
+              inspectorReport.append(regenBtn);
+            }
+          }
+        } catch (error) {
+          inspectorReport.textContent = `Could not load report: ${error.message}`;
+        }
+      }
+
+      function populateJumpChips(analysis, incident) {
+        inspectorJumps.replaceChildren();
+        const jumps = [];
+        const seen = new Set();
+        for (const inc of (analysis && analysis.incidents) || (incident ? [incident] : [])) {
+          const t = Number(inc.timestamp_seconds || 0);
+          seen.add(`${inc.label}-${Math.round(t / 2)}`);
+          jumps.push({ t, label: inc.label, confidence: inc.confidence });
+        }
+        for (const pt of (analysis && analysis.timeline) || []) {
+          const t = Number(pt.t || 0);
+          const strongest = (pt.detections || []).reduce((b, c) => (!b || c.confidence > b.confidence ? c : b), null);
+          if (!strongest) continue;
+          const key = `${strongest.label}-${Math.round(t / 3)}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          jumps.push({ t, label: strongest.label, confidence: strongest.confidence });
+        }
+        jumps.sort((a, b) => a.t - b.t);
+        if (!jumps.length) {
+          const span = document.createElement("span");
+          span.className = "muted";
+          span.textContent = "Use the scrubber bar above to inspect any timestamp in the video.";
+          inspectorJumps.append(span);
+          return;
+        }
+        for (const item of jumps.slice(0, 14)) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `chip ${labelKind(item.label)}`;
+          btn.textContent = `${String(item.label).toUpperCase()} @ ${formatTime(item.t)} (${(item.confidence * 100).toFixed(0)}%)`;
+          btn.addEventListener("click", () => jumpInspectorTo(item.t));
+          inspectorJumps.append(btn);
+        }
+      }
+
+      async function openAnalysisInspector(analysisId, focusIncident = null) {
+        cleanupInspectorMedia();
+        inspectorState = {
+          analysis: null, incident: focusIncident, duration: 0,
+          currentTime: focusIncident ? Number(focusIncident.timestamp_seconds || 0) : 0,
+          videoMode: false, frameBlobUrl: null, videoBlobUrl: null, frameReqSeq: 0
+        };
+        inspectorTitle.textContent = "Loading video analysis…";
+        inspectorImg.hidden = false;
+        inspectorVideo.hidden = true;
+        inspectorCanvas.hidden = true;
+        inspectorScrubber.hidden = true;
+        triageBox.hidden = true;
+        inspectorStageBadge.textContent = "Loading…";
+        if (!inspectorDialog.open) inspectorDialog.showModal();
+
+        try {
+          const analysis = await (await request(`/api/v1/analyses/${encodeURIComponent(analysisId)}`)).json();
+          inspectorState.analysis = analysis;
+          inspectorState.duration = Number(analysis.duration_seconds || 0);
+          inspectorTitle.textContent = `Video Timeline: ${analysis.video_name}`;
+          const firstInc = focusIncident || (analysis.incidents && analysis.incidents[0]) || null;
+          inspectorState.incident = firstInc;
+          const initialT = focusIncident
+            ? Number(focusIncident.timestamp_seconds || 0)
+            : firstInc
+              ? Number(firstInc.timestamp_seconds || 0)
+              : (analysis.timeline && analysis.timeline[0] ? Number(analysis.timeline[0].t || 0) : 0);
+
+          setupTriagePanel(firstInc);
+          renderInspectorDetections(focusIncident, analysis);
+          loadInspectorReport(firstInc ? firstInc.id : null);
+
+          if (analysis.has_video) {
+            inspectorScrubber.hidden = false;
+            inspectorRange.max = String(Math.max(inspectorState.duration, 1));
+            buildTimelineBar(inspectorTrack, analysis.timeline || [], inspectorState.duration, analysis.incidents || []);
+            populateJumpChips(analysis, focusIncident);
+            togglePlaybackBtn.hidden = !analysis.browser_playable;
+            togglePlaybackBtn.textContent = "Video Playback";
+            await loadScrubberFrame(initialT);
+          } else if (firstInc && firstInc.evidence_path) {
+            await showEvidenceImageOnly(firstInc);
+          } else {
+            inspectorStageBadge.textContent = "Original video file is no longer stored on disk.";
+          }
+        } catch (error) {
+          inspectorStageBadge.textContent = `Error: ${error.message}`;
+        }
+      }
+
+      async function showEvidenceImageOnly(incident) {
+        inspectorScrubber.hidden = true;
+        inspectorImg.hidden = false;
+        inspectorVideo.hidden = true;
+        inspectorCanvas.hidden = true;
+        if (!incident.evidence_path) {
+          inspectorImg.removeAttribute("src");
+          inspectorStageBadge.textContent = "No evidence image stored for this event.";
+          return;
+        }
+        const res = await request(`/api/v1/incidents/${encodeURIComponent(incident.id)}/evidence`);
+        const blobUrl = URL.createObjectURL(await res.blob());
+        inspectorState.frameBlobUrl = blobUrl;
+        inspectorImg.src = blobUrl;
+        inspectorStageBadge.textContent = `Annotated Evidence • ${incident.label.toUpperCase()} (${(incident.confidence * 100).toFixed(1)}%)`;
+      }
+
+      async function openIncidentInspector(incident) {
+        if (incident.analysis_id) { await openAnalysisInspector(incident.analysis_id, incident); return; }
+        cleanupInspectorMedia();
+        inspectorState = {
+          analysis: null, incident, duration: 0, currentTime: 0,
+          videoMode: false, frameBlobUrl: null, videoBlobUrl: null, frameReqSeq: 0
+        };
+        inspectorTitle.textContent = `Incident Details: ${incident.camera_id}`;
+        if (!inspectorDialog.open) inspectorDialog.showModal();
+        setupTriagePanel(incident);
+        renderInspectorDetections(incident, null);
+        loadInspectorReport(incident.id);
+        await showEvidenceImageOnly(incident);
+      }
+
+      function jumpInspectorTo(t) {
+        const clamped = Math.max(0, Math.min(inspectorState.duration || 0, t));
+        if (inspectorState.videoMode) { inspectorVideo.currentTime = clamped; updatePlayhead(clamped); }
+        else loadScrubberFrame(clamped);
+      }
+
+      inspectorRange.addEventListener("input", () => updatePlayhead(Number(inspectorRange.value)));
+      inspectorRange.addEventListener("change", () => jumpInspectorTo(Number(inspectorRange.value)));
+      inspectorTrack.addEventListener("click", event => {
+        const rect = inspectorTrack.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+        jumpInspectorTo(ratio * (inspectorState.duration || 0));
+      });
+      document.querySelector("#step-back-2").addEventListener("click", () => jumpInspectorTo(inspectorState.currentTime - 2));
+      document.querySelector("#step-back-half").addEventListener("click", () => jumpInspectorTo(inspectorState.currentTime - 0.5));
+      document.querySelector("#step-fwd-half").addEventListener("click", () => jumpInspectorTo(inspectorState.currentTime + 0.5));
+      document.querySelector("#step-fwd-2").addEventListener("click", () => jumpInspectorTo(inspectorState.currentTime + 2));
+      inspectorDetectLive.addEventListener("change", () => { if (!inspectorState.videoMode) loadScrubberFrame(inspectorState.currentTime); });
+
+      /* ===================== LIVE CAMERA + WATCH ZONE ROI + THRESHOLD + AUDIO ALARM ===================== */
+      const liveStartBtn = document.querySelector("#live-start");
+      const liveStopBtn = document.querySelector("#live-stop");
+      const liveDeviceSelect = document.querySelector("#live-device");
+      const liveIntervalSelect = document.querySelector("#live-interval");
+      const liveConfSlider = document.querySelector("#live-conf");
+      const liveConfVal = document.querySelector("#live-conf-val");
+      const liveCameraIdInput = document.querySelector("#live-camera-id");
+      const liveRecordCheckbox = document.querySelector("#live-record");
+      const liveSoundCheckbox = document.querySelector("#live-sound");
+      const liveRoiDrawBtn = document.querySelector("#live-roi-draw");
+      const liveRoiClearBtn = document.querySelector("#live-roi-clear");
+      const liveRoiStatus = document.querySelector("#live-roi-status");
+      const liveStage = document.querySelector("#live-stage");
+      const liveVideo = document.querySelector("#live-video");
+      const liveCanvas = document.querySelector("#live-canvas");
+      const liveBanner = document.querySelector("#live-banner");
+      const liveBannerText = document.querySelector("#live-banner-text");
+      const liveLatency = document.querySelector("#live-latency");
+      const liveOverlayBadge = document.querySelector("#live-overlay-badge");
+      const liveConfirmLabel = document.querySelector("#live-confirm-label");
+      const liveConfirmProgress = document.querySelector("#live-confirm-progress");
+      const liveLog = document.querySelector("#live-log");
+
+      const captureCanvas = document.createElement("canvas");
+      let liveStream = null;
+      let liveRunning = false;
+      let liveTimer = null;
+      let liveRoi = null;
+      let drawingRoiMode = false;
+      let roiDragStart = null;
+      let lastChimeAt = 0;
+      let audioCtx = null;
+
+      liveConfSlider.addEventListener("input", () => {
+        liveConfVal.textContent = `${Math.round(Number(liveConfSlider.value) * 100)}%`;
+      });
+
+      function playAlertChime() {
+        const now = Date.now();
+        if (now - lastChimeAt < 4000) return;
+        lastChimeAt = now;
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          if (!audioCtx) audioCtx = new Ctx();
+          if (audioCtx.state === "suspended") audioCtx.resume();
+          [880, 1175].forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "sine";
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0.001, audioCtx.currentTime + i * 0.16);
+            gain.gain.exponentialRampToValueAtTime(0.16, audioCtx.currentTime + i * 0.16 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + i * 0.16 + 0.15);
+            osc.connect(gain).connect(audioCtx.destination);
+            osc.start(audioCtx.currentTime + i * 0.16);
+            osc.stop(audioCtx.currentTime + i * 0.16 + 0.16);
+          });
+        } catch {}
+      }
+
+      function updateRoiUI() {
+        liveRoiDrawBtn.classList.toggle("active-toggle", drawingRoiMode);
+        liveStage.classList.toggle("roi-drawing", drawingRoiMode);
+        liveRoiClearBtn.hidden = !liveRoi;
+        liveRoiStatus.textContent = drawingRoiMode
+          ? "Drag a rectangle on the video to set the Watch Zone"
+          : liveRoi
+            ? `Watch Zone active: ${(liveRoi[0] * 100).toFixed(0)}%–${(liveRoi[2] * 100).toFixed(0)}% X, ${(liveRoi[1] * 100).toFixed(0)}%–${(liveRoi[3] * 100).toFixed(0)}% Y`
+            : "Monitoring full frame";
+      }
+
+      liveRoiDrawBtn.addEventListener("click", () => {
+        drawingRoiMode = !drawingRoiMode;
+        updateRoiUI();
+      });
+      liveRoiClearBtn.addEventListener("click", () => {
+        liveRoi = null;
+        drawingRoiMode = false;
+        updateRoiUI();
+        drawOverlayBoxes(liveCanvas, liveVideo, [], liveVideo.videoWidth, liveVideo.videoHeight, null);
+      });
+
+      function pointerToNormalized(event) {
+        const geom = getMediaContentRect(liveCanvas, liveVideo, liveVideo.videoWidth, liveVideo.videoHeight);
+        const x = (event.clientX - geom.rect.left - geom.offsetX) / Math.max(1, geom.drawW);
+        const y = (event.clientY - geom.rect.top - geom.offsetY) / Math.max(1, geom.drawH);
+        return [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
+      }
+
+      liveCanvas.addEventListener("pointerdown", event => {
+        if (!drawingRoiMode) return;
+        roiDragStart = pointerToNormalized(event);
+        liveCanvas.setPointerCapture(event.pointerId);
+      });
+      liveCanvas.addEventListener("pointermove", event => {
+        if (!drawingRoiMode || !roiDragStart) return;
+        const [x2, y2] = pointerToNormalized(event);
+        const preview = [
+          Math.min(roiDragStart[0], x2), Math.min(roiDragStart[1], y2),
+          Math.max(roiDragStart[0], x2), Math.max(roiDragStart[1], y2)
+        ];
+        drawOverlayBoxes(liveCanvas, liveVideo, [], liveVideo.videoWidth, liveVideo.videoHeight, preview);
+      });
+      liveCanvas.addEventListener("pointerup", event => {
+        if (!drawingRoiMode || !roiDragStart) return;
+        const [x2, y2] = pointerToNormalized(event);
+        const xMin = Math.min(roiDragStart[0], x2), xMax = Math.max(roiDragStart[0], x2);
+        const yMin = Math.min(roiDragStart[1], y2), yMax = Math.max(roiDragStart[1], y2);
+        roiDragStart = null;
+        if (xMax - xMin >= 0.05 && yMax - yMin >= 0.05) {
+          liveRoi = [Number(xMin.toFixed(3)), Number(yMin.toFixed(3)), Number(xMax.toFixed(3)), Number(yMax.toFixed(3))];
+          drawingRoiMode = false;
+        }
+        updateRoiUI();
+        drawOverlayBoxes(liveCanvas, liveVideo, [], liveVideo.videoWidth, liveVideo.videoHeight, liveRoi);
+      });
+
+      async function populateCameras() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+        const previous = liveDeviceSelect.value;
+        liveDeviceSelect.replaceChildren();
+        const def = document.createElement("option");
+        def.value = "";
+        def.textContent = "Default camera";
+        liveDeviceSelect.append(def);
+        cams.forEach((cam, idx) => {
+          const opt = document.createElement("option");
+          opt.value = cam.deviceId;
+          opt.textContent = cam.label || `Camera ${idx + 1}`;
+          liveDeviceSelect.append(opt);
+        });
+        if (previous) liveDeviceSelect.value = previous;
+      }
+
+      function prependLiveLog(text, kind = "neutral") {
+        if (liveLog.firstElementChild && liveLog.firstElementChild.classList.contains("muted")) liveLog.replaceChildren();
+        const li = document.createElement("li");
+        li.append(pill(new Date().toLocaleTimeString(), kind), document.createTextNode(` ${text}`));
+        liveLog.prepend(li);
+        while (liveLog.children.length > 25) liveLog.lastElementChild.remove();
+      }
+
+      async function startLiveCamera() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          liveBanner.className = "live-alert-banner confirmed";
+          liveBannerText.textContent = "Browser camera access requires localhost or HTTPS and a webcam.";
+          return;
+        }
+        try {
+          const deviceId = liveDeviceSelect.value;
+          const constraints = {
+            audio: false,
+            video: deviceId
+              ? { deviceId: { exact: deviceId }, width: { ideal: 640 }, height: { ideal: 480 } }
+              : { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } }
+          };
+          liveStream = await navigator.mediaDevices.getUserMedia(constraints);
+          liveVideo.srcObject = liveStream;
+          await liveVideo.play();
+          await populateCameras();
+
+          liveRunning = true;
+          liveStartBtn.disabled = true;
+          liveStopBtn.disabled = false;
+          liveOverlayBadge.textContent = "LIVE MONITORING";
+          liveBanner.className = "live-alert-banner clear";
+          liveBannerText.textContent = "Live camera active — scanning frames for fire and smoke…";
+          prependLiveLog("Live camera monitoring started.", "ok");
+          scheduleNextLiveFrame(150);
+        } catch (error) {
+          liveBanner.className = "live-alert-banner confirmed";
+          liveBannerText.textContent = `Could not start camera: ${error.message}`;
+        }
+      }
+
+      async function stopLiveCamera() {
+        liveRunning = false;
+        if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
+        if (liveStream) { for (const track of liveStream.getTracks()) track.stop(); liveStream = null; }
+        liveVideo.srcObject = null;
+        liveCanvas.getContext("2d").clearRect(0, 0, liveCanvas.width, liveCanvas.height);
+        liveStartBtn.disabled = false;
+        liveStopBtn.disabled = true;
+        liveOverlayBadge.textContent = "OFFLINE";
+        liveBanner.className = "live-alert-banner clear";
+        liveBannerText.textContent = "Camera stopped.";
+        liveConfirmProgress.value = 0;
+        liveConfirmLabel.textContent = "Multi-frame confirmation: 0 / 3 frames";
+        const camId = (liveCameraIdInput.value || "live-webcam").trim() || "live-webcam";
+        try {
+          await request("/api/v1/live/reset", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ camera_id: camId })
+          });
+        } catch {}
+      }
+
+      function scheduleNextLiveFrame(delayMs) { if (liveRunning) liveTimer = setTimeout(processLiveFrame, delayMs); }
+
+      async function processLiveFrame() {
+        if (!liveRunning || !liveVideo.videoWidth || !liveVideo.videoHeight) { scheduleNextLiveFrame(300); return; }
+        const scale = Math.min(1, 640 / liveVideo.videoWidth);
+        const w = Math.max(1, Math.round(liveVideo.videoWidth * scale));
+        const h = Math.max(1, Math.round(liveVideo.videoHeight * scale));
+        captureCanvas.width = w;
+        captureCanvas.height = h;
+        captureCanvas.getContext("2d").drawImage(liveVideo, 0, 0, w, h);
+
+        const blob = await new Promise(resolve => captureCanvas.toBlob(resolve, "image/jpeg", 0.8));
+        if (!blob || !liveRunning) { scheduleNextLiveFrame(Number(liveIntervalSelect.value) || 600); return; }
+
+        const camId = (liveCameraIdInput.value || "live-webcam").trim() || "live-webcam";
+        const body = new FormData();
+        body.append("file", blob, "frame.jpg");
+        body.append("camera_id", camId);
+        body.append("record_incident", liveRecordCheckbox.checked ? "true" : "false");
+        body.append("confidence_threshold", liveConfSlider.value);
+        if (liveRoi) body.append("roi", liveRoi.join(","));
+
+        try {
+          const result = await (await request("/api/v1/live/frame", { method: "POST", body })).json();
+          if (!liveRunning) return;
+
+          liveLatency.textContent = `${result.inference_ms} ms`;
+          if (!roiDragStart) {
+            drawOverlayBoxes(liveCanvas, liveVideo, result.detections, result.frame_width, result.frame_height, liveRoi);
+          }
+
+          const conf = result.confirmation || { min_positive_frames: 3, positive_frames: {} };
+          const maxPos = Object.values(conf.positive_frames || {}).reduce((a, b) => Math.max(a, b), 0);
+          liveConfirmProgress.max = conf.min_positive_frames || 3;
+          liveConfirmProgress.value = Math.min(maxPos, conf.min_positive_frames || 3);
+          liveConfirmLabel.textContent = `Multi-frame confirmation: ${maxPos} / ${conf.min_positive_frames || 3} frames`;
+
+          if (result.confirmed) {
+            const labels = (result.confirmed_labels || []).join(", ").toUpperCase();
+            liveBanner.className = "live-alert-banner confirmed";
+            liveConfirmProgress.style.setProperty("--progress-bar-fill", "var(--fire)");
+            liveOverlayBadge.textContent = `CONFIRMED: ${labels}`;
+            if (liveSoundCheckbox.checked) playAlertChime();
+            liveBannerText.textContent = result.incident_recorded
+              ? `CONFIRMED ${labels} — Incident recorded & Telegram photo alert sent!`
+              : result.cooldown_active
+                ? `CONFIRMED ${labels} (cooldown active — already alerted recently)`
+                : `CONFIRMED ${labels} (enable "Record & Telegram alerts" to save & notify)`;
+            if (result.incident_recorded) {
+              prependLiveLog(`CONFIRMED ${labels} — Incident ${result.incident_id} logged. Sending Telegram photo…`, "fire");
+              loadIncidents();
+              const incId = result.incident_id;
+              setTimeout(async () => {
+                try {
+                  const notifs = await (await request(`/api/v1/incidents/${encodeURIComponent(incId)}/notifications`)).json();
+                  if (notifs.length) {
+                    const last = notifs[notifs.length - 1];
+                    prependLiveLog(
+                      `Telegram delivery: ${last.status}${last.error ? ` (${last.error})` : ""}`,
+                      last.status === "sent" ? "ok" : "fire"
+                    );
+                  } else {
+                    prependLiveLog("Alert merged into recent incident (120s cooldown for this Camera ID).", "smoke");
+                  }
+                } catch {
+                  prependLiveLog("Alert merged into recent incident (120s cooldown for this Camera ID).", "smoke");
+                }
+              }, 3000);
+            } else if (result.frame_index % 4 === 0) {
+              prependLiveLog(`CONFIRMED ${labels} (${result.cooldown_active ? "120s cooldown active" : "preview only"}).`, "fire");
+            }
+          } else if (result.detections && result.detections.length) {
+            const summary = result.detections.map(d => `${d.label} ${(d.confidence * 100).toFixed(0)}%`).join(", ");
+            liveBanner.className = "live-alert-banner candidate";
+            liveConfirmProgress.style.setProperty("--progress-bar-fill", "var(--smoke)");
+            liveOverlayBadge.textContent = `CANDIDATE (${maxPos}/${conf.min_positive_frames})`;
+            liveBannerText.textContent = `Candidate detected: ${summary} — confirming across frames…`;
+            prependLiveLog(`Candidate: ${summary}`, "smoke");
+          } else {
+            liveBanner.className = "live-alert-banner clear";
+            liveConfirmProgress.style.setProperty("--progress-bar-fill", "var(--ok)");
+            liveOverlayBadge.textContent = "LIVE — CLEAR";
+            liveBannerText.textContent = "Monitoring live camera — no fire or smoke detected.";
+          }
+        } catch (error) {
+          liveBanner.className = "live-alert-banner confirmed";
+          liveBannerText.textContent = `Live detection error: ${error.message}`;
+        }
+        scheduleNextLiveFrame(Number(liveIntervalSelect.value) || 600);
+      }
+
+      liveStartBtn.addEventListener("click", startLiveCamera);
+      liveStopBtn.addEventListener("click", stopLiveCamera);
+      window.addEventListener("pagehide", () => { if (liveStream) for (const track of liveStream.getTracks()) track.stop(); });
+
+      /* ===================== BACKGROUND IP / RTSP STREAMS ===================== */
+      const streamForm = document.querySelector("#stream-form");
+      const streamError = document.querySelector("#stream-error");
+      const streamsGrid = document.querySelector("#streams-grid");
+      let streamPollTimer = null;
+
+      async function loadStreams() {
+        try {
+          const streams = await (await request("/api/v1/streams")).json();
+          streamsGrid.replaceChildren();
+          if (!streams.length) {
+            const p = document.createElement("div");
+            p.className = "muted";
+            p.textContent = "No active IP / RTSP camera streams. Add one above to monitor a continuous camera feed.";
+            streamsGrid.append(p);
+            return;
+          }
+          for (const st of streams) {
+            const card = document.createElement("div");
+            card.className = "stream-card";
+
+            const snap = document.createElement("div");
+            snap.className = "stream-snap";
+            if (st.has_snapshot) {
+              const img = document.createElement("img");
+              img.alt = `Live snapshot from ${st.camera_id}`;
+              snap.append(img);
+              request(`/api/v1/streams/${encodeURIComponent(st.stream_id)}/snapshot`)
+                .then(r => r.blob())
+                .then(b => { img.src = trackBlobUrl(URL.createObjectURL(b)); })
+                .catch(() => { snap.textContent = "Waiting for frame…"; });
+            } else {
+              snap.textContent = st.error || `Status: ${st.status}…`;
+            }
+
+            const meta = document.createElement("div");
+            meta.className = "stream-meta";
+            const top = document.createElement("div");
+            top.className = "scrubber-row";
+            const name = document.createElement("strong");
+            name.textContent = st.camera_id;
+            const kind = st.confirmed ? "fire" : st.status === "running" ? "ok" : "smoke";
+            top.append(name, pill(st.confirmed ? `CONFIRMED ${st.confirmed_labels.join(",")}` : st.status.toUpperCase(), kind));
+
+            const urlLine = document.createElement("div");
+            urlLine.className = "muted";
+            urlLine.style.wordBreak = "break-all";
+            urlLine.textContent = `${st.url} • ${st.frames_analyzed} frames`;
+
+            const stopBtn = document.createElement("button");
+            stopBtn.type = "button";
+            stopBtn.className = "danger small";
+            stopBtn.textContent = "Stop Stream";
+            stopBtn.addEventListener("click", async () => {
+              await request(`/api/v1/streams/${encodeURIComponent(st.stream_id)}`, { method: "DELETE" });
+              loadStreams();
+            });
+
+            meta.append(top, urlLine, stopBtn);
+            card.append(snap, meta);
+            streamsGrid.append(card);
+          }
+          if (streamPollTimer) clearTimeout(streamPollTimer);
+          if (!panels[1].hidden) streamPollTimer = setTimeout(loadStreams, 3000);
+        } catch {}
+      }
+
+      streamForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        streamError.textContent = "";
+        const btn = document.querySelector("#stream-add-btn");
+        btn.disabled = true;
+        try {
+          await request("/api/v1/streams", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              camera_id: document.querySelector("#stream-camera-id").value.trim(),
+              url: document.querySelector("#stream-url").value.trim(),
+              sample_interval_seconds: Number(document.querySelector("#stream-interval").value) || 1.0,
+              confidence_threshold: Number(liveConfSlider.value),
+              record_incident: document.querySelector("#stream-record").checked
+            })
+          });
+          document.querySelector("#stream-url").value = "";
+          await loadStreams();
+        } catch (error) {
+          streamError.textContent = error.message;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      /* ===================== ANALYTICS CHARTS & PERIODIC OLLAMA REPORTS ===================== */
+      function drawDailyChart(dailyCounts) {
+        const canvas = document.querySelector("#chart-daily");
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width) return;
+        canvas.width = rect.width;
+        canvas.height = 210;
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const padL = 28, padR = 10, padT = 14, padB = 30;
+        const w = canvas.width - padL - padR;
+        const h = canvas.height - padT - padB;
+        const maxVal = Math.max(1, ...dailyCounts.map(d => Math.max(d.fire + d.smoke, d.total)));
+        const step = w / Math.max(1, dailyCounts.length);
+
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.fillStyle = "#64748b";
+        ctx.font = "10px system-ui, sans-serif";
+        for (const frac of [0, 0.5, 1]) {
+          const y = padT + h * (1 - frac);
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(padL + w, y);
+          ctx.stroke();
+          ctx.fillText(String(Math.round(maxVal * frac)), 4, y + 3);
+        }
+
+        dailyCounts.forEach((day, idx) => {
+          const bx = padL + idx * step + step * 0.18;
+          const bw = Math.max(4, step * 0.64);
+          const smokeH = (day.smoke / maxVal) * h;
+          const fireH = (day.fire / maxVal) * h;
+          ctx.fillStyle = "#f59e0b";
+          ctx.fillRect(bx, padT + h - smokeH, bw, smokeH);
+          ctx.fillStyle = "#ef4444";
+          ctx.fillRect(bx, padT + h - smokeH - fireH, bw, fireH);
+          if (idx % 2 === 0 || idx === dailyCounts.length - 1) {
+            ctx.fillStyle = "#475569";
+            ctx.fillText(day.date.slice(5), bx - 2, padT + h + 16);
+          }
+        });
+      }
+
+      function drawConfChart(buckets) {
+        const canvas = document.querySelector("#chart-conf");
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width) return;
+        canvas.width = rect.width;
+        canvas.height = 210;
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const padL = 28, padR = 10, padT = 18, padB = 30;
+        const w = canvas.width - padL - padR;
+        const h = canvas.height - padT - padB;
+        const maxVal = Math.max(1, ...buckets.map(b => b.count));
+        const step = w / Math.max(1, buckets.length);
+        const colors = ["#94a3b8", "#f59e0b", "#ea580c", "#dc2626"];
+
+        buckets.forEach((b, idx) => {
+          const bw = Math.max(16, step * 0.56);
+          const bx = padL + idx * step + (step - bw) / 2;
+          const bh = (b.count / maxVal) * h;
+          ctx.fillStyle = colors[idx % colors.length];
+          ctx.fillRect(bx, padT + h - bh, bw, bh);
+          ctx.fillStyle = "#0f172a";
+          ctx.font = "bold 11px system-ui, sans-serif";
+          ctx.fillText(String(b.count), bx + bw / 2 - 4, padT + h - bh - 5);
+          ctx.fillStyle = "#475569";
+          ctx.font = "10px system-ui, sans-serif";
+          ctx.fillText(b.range, bx, padT + h + 16);
+        });
+      }
+
+      function renderPeriodicReports(reports) {
+        const list = document.querySelector("#periodic-list");
+        list.replaceChildren();
+        if (!reports.length) {
+          const p = document.createElement("p");
+          p.className = "muted";
+          p.textContent = "No periodic reports generated yet. Click a button above to create one with Ollama.";
+          list.append(p);
+          return;
+        }
+        for (const item of reports) {
+          const card = document.createElement("div");
+          card.className = "report-card";
+          const head = document.createElement("div");
+          head.className = "scrubber-row";
+          const rangeText = document.createElement("strong");
+          rangeText.textContent = `${formatDate(item.period_start)} → ${formatDate(item.period_end)}`;
+          head.append(rangeText, pill(item.status.toUpperCase(), item.status === "ready" ? "ok" : item.status === "failed" ? "fire" : "smoke"));
+          card.append(head);
+
+          if (item.status === "ready" && item.report) {
+            const rep = item.report;
+            const counts = document.createElement("div");
+            counts.className = "muted";
+            counts.textContent = `Total: ${rep.total_incidents} (Fire: ${rep.fire_incidents}, Smoke: ${rep.smoke_incidents}) • Sources: ${(rep.sources || []).join(", ") || "none"}`;
+            const summary = document.createElement("p");
+            summary.style.margin = "0.25rem 0";
+            summary.textContent = rep.summary;
+            const dlBtn = document.createElement("button");
+            dlBtn.type = "button";
+            dlBtn.className = "secondary small";
+            dlBtn.style.justifySelf = "start";
+            dlBtn.textContent = "Download Report JSON";
+            dlBtn.addEventListener("click", () => {
+              const url = URL.createObjectURL(new Blob([JSON.stringify(rep, null, 2)], { type: "application/json" }));
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `periodic_report_${item.id.slice(0, 8)}.json`;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 5000);
+            });
+            card.append(counts, summary, dlBtn);
+          } else if (item.error) {
+            const err = document.createElement("div");
+            err.className = "error-text";
+            err.textContent = item.error;
+            card.append(err);
+          }
+          list.append(card);
+        }
+      }
+
+      async function loadAnalyticsAndReports() {
+        try {
+          const [summary, reports] = await Promise.all([
+            (await request("/api/v1/analytics/summary?days=14")).json(),
+            (await request("/api/v1/reports/periodic?limit=10")).json()
+          ]);
+          analyticsData = summary;
+          drawDailyChart(summary.daily_counts || []);
+          drawConfChart(summary.confidence_buckets || []);
+
+          const triageEl = document.querySelector("#analytics-triage");
+          triageEl.replaceChildren();
+          const rc = summary.review_counts || { open: 0, confirmed: 0, false_alarm: 0 };
+          const row = document.createElement("div");
+          row.style.display = "flex";
+          row.style.gap = "0.4rem";
+          row.style.flexWrap = "wrap";
+          row.append(
+            pill(`Open: ${rc.open}`, "neutral"),
+            pill(`Confirmed: ${rc.confirmed}`, "ok"),
+            pill(`False Alarm: ${rc.false_alarm}`, "fire")
+          );
+          const rateP = document.createElement("p");
+          rateP.className = "muted";
+          rateP.style.margin = "0.5rem 0 0";
+          rateP.textContent = summary.false_alarm_rate === null
+            ? "Review incidents in the Visual Inspector to calculate your false-alarm rate."
+            : `False-alarm rate across ${summary.reviewed_total} reviewed incident(s): ${(summary.false_alarm_rate * 100).toFixed(1)}%`;
+          triageEl.append(row, rateP);
+
+          const srcUl = document.querySelector("#analytics-sources");
+          srcUl.replaceChildren();
+          for (const s of summary.top_sources || []) {
+            const li = document.createElement("li");
+            li.className = "det-item";
+            li.textContent = `${s.source} — ${s.count} incident(s)`;
+            srcUl.append(li);
+          }
+          if (!(summary.top_sources || []).length) {
+            const li = document.createElement("li");
+            li.className = "det-item muted";
+            li.textContent = "No incident sources yet.";
+            srcUl.append(li);
+          }
+          renderPeriodicReports(reports);
+        } catch {}
+      }
+
+      document.querySelectorAll(".periodic-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const hours = Number(btn.dataset.hours) || 24;
+          const end = new Date();
+          const start = new Date(end.getTime() - hours * 3600 * 1000);
+          const wrap = document.querySelector("#periodic-progress-wrap");
+          const stat = document.querySelector("#periodic-status");
+          const prog = document.querySelector("#periodic-progress");
+          wrap.hidden = false;
+          prog.removeAttribute("value");
+          stat.textContent = `Generating Ollama report for the last ${hours} hours…`;
+          btn.disabled = true;
+          try {
+            const created = await (await request("/api/v1/reports/periodic", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ period_start: start.toISOString(), period_end: end.toISOString() })
+            })).json();
+            for (let i = 0; i < 60; i += 1) {
+              await new Promise(r => setTimeout(r, 2000));
+              const rep = await (await request(`/api/v1/reports/periodic/${encodeURIComponent(created.report_id)}`)).json();
+              if (rep.status === "ready" || rep.status === "failed") {
+                prog.max = 100;
+                prog.value = 100;
+                stat.textContent = rep.status === "ready" ? "Periodic report ready!" : `Failed: ${rep.error}`;
+                break;
+              }
+            }
+            await loadAnalyticsAndReports();
+          } catch (error) {
+            stat.textContent = `Error: ${error.message}`;
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      });
+
+      /* ===================== SAFETY ASSISTANT ===================== */
+      const assistantForm = document.querySelector("#assistant-form");
+      const assistantInput = document.querySelector("#assistant-input");
+      const assistantSubmit = document.querySelector("#assistant-submit");
+      const assistantOutput = document.querySelector("#assistant-output");
+      const assistantText = document.querySelector("#assistant-text");
+      const assistantMeta = document.querySelector("#assistant-meta");
+      const assistantIncidents = document.querySelector("#assistant-incidents");
+
+      async function askSafetyAssistant(question) {
+        assistantSubmit.disabled = true;
+        assistantOutput.hidden = false;
+        assistantText.textContent = "Thinking with Ollama…";
+        assistantMeta.textContent = "";
+        assistantIncidents.replaceChildren();
+        try {
+          const data = await (await request("/api/v1/assistant/ask", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question })
+          })).json();
+          assistantText.textContent = data.answer;
+          assistantMeta.textContent =
+            `Sources: ${(data.sources || []).join(", ") || "none"} • Insufficient data: ${data.insufficient_data ? "yes" : "no"}`;
+          for (const id of data.incident_ids || []) {
+            const match = loadedIncidents.find(item => item.id === id);
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "chip";
+            btn.textContent = `Incident ${id.slice(0, 12)}…`;
+            btn.addEventListener("click", () => { if (match) openIncidentInspector(match); });
+            assistantIncidents.append(btn);
+          }
+        } catch (error) {
+          assistantText.textContent = `Error: ${error.message}`;
+        } finally {
+          assistantSubmit.disabled = false;
+        }
+      }
+
+      assistantForm.addEventListener("submit", event => {
+        event.preventDefault();
+        const q = assistantInput.value.trim();
+        if (q) askSafetyAssistant(q);
+      });
+      document.querySelectorAll(".assistant-sample").forEach(btn => {
+        btn.addEventListener("click", () => {
+          assistantInput.value = btn.textContent;
+          askSafetyAssistant(btn.textContent);
+        });
+      });
+
+      /* ===================== INIT ===================== */
+      document.querySelector("#refresh").addEventListener("click", loadIncidents);
+      document.querySelector("#connect").addEventListener("click", () => {
+        apiToken = document.querySelector("#token").value.trim();
+        document.querySelector("#token").value = "";
+        loadIncidents();
+      });
+      loadIncidents();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "event_id": "evt_2026_smoke_0002",
+  "analysis_id": "1a118f04-2848-44de-ad9b-1129bff7fe9b",
+  "camera_id": "uploaded-video",
+  "occurred_at": "2026-12-29T12:05:30Z",
+  "timestamp_seconds": 4.0,
+  "frame_index": 96,
+  "model": {
+    "name": "fire_smoke_best",
+    "version": "1.0"
+  },
+  "decision": {
+    "status": "confirmed",
+    "positive_frames": 3,
+    "window_frames": 5
+  },
+  "detections": [
+    {
+      "label": "smoke",
+      "confidence": 0.84,
+      "bbox": [110, 65, 290, 215]
+    }
+  ],
+  "evidence_group_id": "evt_2026_smoke_0002"
+}

@@ -1,0 +1,177 @@
+{
+  "$defs": {
+    "EventDecision": {
+      "properties": {
+        "status": {
+          "const": "confirmed",
+          "default": "confirmed",
+          "title": "Status",
+          "type": "string"
+        },
+        "positive_frames": {
+          "exclusiveMinimum": 0,
+          "title": "Positive Frames",
+          "type": "integer"
+        },
+        "window_frames": {
+          "exclusiveMinimum": 0,
+          "title": "Window Frames",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "positive_frames",
+        "window_frames"
+      ],
+      "title": "EventDecision",
+      "type": "object"
+    },
+    "EventDetection": {
+      "properties": {
+        "label": {
+          "enum": [
+            "fire",
+            "smoke"
+          ],
+          "title": "Label",
+          "type": "string"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "bbox": {
+          "maxItems": 4,
+          "minItems": 4,
+          "prefixItems": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Bbox",
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "confidence",
+        "bbox"
+      ],
+      "title": "EventDetection",
+      "type": "object"
+    },
+    "EventModelInfo": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "title": "EventModelInfo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "default": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "event_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "analysis_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Analysis Id"
+    },
+    "camera_id": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Camera Id",
+      "type": "string"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "timestamp_seconds": {
+      "minimum": 0.0,
+      "title": "Timestamp Seconds",
+      "type": "number"
+    },
+    "frame_index": {
+      "minimum": 0,
+      "title": "Frame Index",
+      "type": "integer"
+    },
+    "model": {
+      "$ref": "#/$defs/EventModelInfo"
+    },
+    "decision": {
+      "$ref": "#/$defs/EventDecision"
+    },
+    "detections": {
+      "items": {
+        "$ref": "#/$defs/EventDetection"
+      },
+      "minItems": 1,
+      "title": "Detections",
+      "type": "array"
+    },
+    "evidence_group_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "title": "Evidence Group Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "event_id",
+    "camera_id",
+    "occurred_at",
+    "timestamp_seconds",
+    "frame_index",
+    "model",
+    "decision",
+    "detections",
+    "evidence_group_id"
+  ],
+  "title": "ConfirmedIncidentEvent",
+  "type": "object"
+}

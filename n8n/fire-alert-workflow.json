@@ -1,0 +1,61 @@
+{
+  "name": "Fire smoke incident alert",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fire-alert",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "8b4a1dd4-2a56-4ac8-912e-2fa5c0bf4e30",
+      "name": "Receive confirmed incident",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "f47a32dc-9a9f-45bf-94fb-8d0b1c1396a2"
+    },
+    {
+      "parameters": {
+        "jsCode": "const event = $json.body ?? $json;\nconst detections = event.detections ?? [];\nconst summary = detections.map((d) => `${d.label}: ${(d.confidence * 100).toFixed(1)}%`).join(', ');\nreturn [{ json: {\n  subject: `[${event.decision?.status ?? 'candidate'}] Fire/smoke event ${event.event_id}`,\n  message: `Confirmed fire/smoke candidate detected.\\n\\nCamera: ${event.camera_id}\\nOccurred at: ${event.occurred_at}\\nDetections: ${summary}\\nConfirmed frames: ${event.decision?.positive_frames}/${event.decision?.window_frames}\\nEvidence: ${event.evidence_url ?? 'not available'}\\n\\nExperimental notification only; not a certified alarm.`,\n  event_id: event.event_id\n} }];"
+      },
+      "id": "1c15f09e-b2be-4c21-95fd-910a3c7f1bc2",
+      "name": "Build alert email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "fire-detection@example.invalid",
+        "toEmail": "chakriaymanjikoko@gmail.com",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.message }}",
+        "options": {}
+      },
+      "id": "1dfe8446-51b0-43db-a32f-c57cce878eaf",
+      "name": "Send urgent email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [720, 300]
+    }
+  ],
+  "connections": {
+    "Receive confirmed incident": {
+      "main": [[{"node": "Build alert email", "type": "main", "index": 0}]]
+    },
+    "Build alert email": {
+      "main": [[{"node": "Send urgent email", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "c4541001-18a0-4bfc-a0f6-2a853ea18f11",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

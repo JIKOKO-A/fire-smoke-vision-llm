@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "event_id": "evt_2026_fire_0001",
+  "analysis_id": null,
+  "camera_id": "cam_warehouse_01",
+  "occurred_at": "2026-12-29T12:00:00Z",
+  "timestamp_seconds": 12.5,
+  "frame_index": 300,
+  "model": {
+    "name": "fire_smoke_best",
+    "version": "1.0"
+  },
+  "decision": {
+    "status": "confirmed",
+    "positive_frames": 3,
+    "window_frames": 5
+  },
+  "detections": [
+    {
+      "label": "fire",
+      "confidence": 0.91,
+      "bbox": [42, 180, 128, 260]
+    },
+    {
+      "label": "smoke",
+      "confidence": 0.78,
+      "bbox": [24, 90, 165, 220]
+    }
+  ],
+  "evidence_group_id": "evt_2026_fire_0001"
+}

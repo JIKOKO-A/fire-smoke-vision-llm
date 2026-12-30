@@ -1,0 +1,14 @@
+.venv/
+.env
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+data/uploads/*
+data/evidence/*
+data/eval/
+data/fire_smoke.db
+runs/
+*.pt
+*.onnx
+*.egg-info/

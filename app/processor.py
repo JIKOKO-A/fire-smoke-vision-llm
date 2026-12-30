@@ -9,11 +9,11 @@ import numpy as np
 
 from app.config import Settings
 from app.contracts import ConfirmedIncidentEvent
-from app.detection import YoloDetector, annotate_frame
+from app.detection import YoloDetector, annotate_frame, invoke_detector
 from app.domain import Detection
 from app.messaging import IncidentEventHandler, MqttRuntime
 from app.repository import IncidentRepository
-from app.temporal import TemporalConfirmer
+from app.temporal import MotionVerifier, TemporalConfirmer
 
 logger = logging.getLogger(__name__)
 MAX_TIMELINE_POINTS = 600
@@ -34,7 +34,17 @@ class VideoProcessor:
         self._event_handler = event_handler
         self._mqtt_runtime = mqtt_runtime
 
-    def process(self, analysis_id: str, video_path: Path) -> None:
+    def process(
+        self,
+        analysis_id: str,
+        video_path: Path,
+        *,
+        fire_threshold: float | None = None,
+        smoke_threshold: float | None = None,
+        enhance_low_light: bool | None = None,
+        tiling: bool | None = None,
+        motion_filter: bool | None = None,
+    ) -> None:
         self._repository.set_analysis_status(analysis_id, "processing")
         capture = cv2.VideoCapture(str(video_path))
         if not capture.isOpened():
@@ -44,7 +54,12 @@ class VideoProcessor:
         confirmer = TemporalConfirmer(
             self._settings.confirmation_window,
             self._settings.min_positive_frames,
+            min_spatial_iou=self._settings.min_spatial_iou,
         )
+        use_motion = (
+            self._settings.motion_filter_enabled if motion_filter is None else bool(motion_filter)
+        )
+        motion_verifier = MotionVerifier() if use_motion else None
         active_labels: set[str] = set()
         fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
         width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
@@ -63,7 +78,16 @@ class VideoProcessor:
                 if frame_index % frame_step != 0:
                     continue
 
-                detections = self._detector.predict(frame)
+                detections = invoke_detector(
+                    self._detector,
+                    frame,
+                    fire_threshold=fire_threshold,
+                    smoke_threshold=smoke_threshold,
+                    enhance_low_light=enhance_low_light,
+                    tiling=tiling,
+                )
+                if motion_verifier is not None:
+                    detections = motion_verifier.filter(frame, detections)
                 confirmed = confirmer.add(detections)
                 timestamp = frame_index / fps if fps > 0 else 0.0
                 if detections and len(timeline) < MAX_TIMELINE_POINTS:

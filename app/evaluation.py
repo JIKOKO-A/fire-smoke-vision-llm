@@ -5,9 +5,9 @@ from pathlib import Path
 import cv2
 
 from app.config import Settings
-from app.detection import YoloDetector
+from app.detection import YoloDetector, invoke_detector
 from app.domain import Detection
-from app.temporal import TemporalConfirmer
+from app.temporal import MotionVerifier, TemporalConfirmer
 
 LABELS = ("fire", "smoke")
 
@@ -73,19 +73,25 @@ def evaluate_videos(
     detector = detector or YoloDetector(settings)
     predictions: dict[str, list[bool]] = {label: [] for label in LABELS}
     expected: dict[str, list[bool]] = {label: [] for label in LABELS}
+    delays: dict[str, list[float]] = {label: [] for label in LABELS}
+    false_positives: dict[str, list[str]] = {label: [] for label in LABELS}
+    false_negatives: dict[str, list[str]] = {label: [] for label in LABELS}
 
     for video_path, labels in examples:
         capture = cv2.VideoCapture(str(video_path))
         if not capture.isOpened():
             capture.release()
             raise ValueError(f"Could not open video: {video_path}")
-        fps = capture.get(cv2.CAP_PROP_FPS)
+        fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
         frame_step = max(1, round(fps * settings.sample_interval_seconds)) if fps > 0 else 1
         confirmer = TemporalConfirmer(
             settings.confirmation_window,
             settings.min_positive_frames,
+            min_spatial_iou=settings.min_spatial_iou,
         )
+        motion_verifier = MotionVerifier() if settings.motion_filter_enabled else None
         detected_labels: set[str] = set()
+        first_confirmed_at: dict[str, float] = {}
         frame_index = -1
         try:
             while True:
@@ -95,11 +101,16 @@ def evaluate_videos(
                 frame_index += 1
                 if frame_index % frame_step:
                     continue
-                detections = detector.predict(frame)
+                detections = invoke_detector(detector, frame)
+                if motion_verifier is not None:
+                    detections = motion_verifier.filter(frame, detections)
                 confirmed = confirmer.add(detections)
+                timestamp = frame_index / fps if fps > 0 else 0.0
                 if confirmed:
                     for detection in confirmed:
-                        detected_labels.update(_canonical_labels(detection))
+                        for canonical in _canonical_labels(detection):
+                            detected_labels.add(canonical)
+                            first_confirmed_at.setdefault(canonical, round(timestamp, 2))
                 elif not confirmer.has_recent_positives:
                     confirmer.reset()
         finally:
@@ -108,13 +119,40 @@ def evaluate_videos(
             raise ValueError(f"Video contains no readable frames: {video_path}")
 
         for label in LABELS:
-            expected[label].append(labels[label])
-            predictions[label].append(label in detected_labels)
+            is_expected = labels[label]
+            is_predicted = label in detected_labels
+            expected[label].append(is_expected)
+            predictions[label].append(is_predicted)
+            if is_expected and is_predicted and label in first_confirmed_at:
+                delays[label].append(first_confirmed_at[label])
+            elif not is_expected and is_predicted:
+                false_positives[label].append(video_path.name)
+            elif is_expected and not is_predicted:
+                false_negatives[label].append(video_path.name)
+
+    label_summary: dict[str, dict[str, object]] = {}
+    for label in LABELS:
+        metrics: dict[str, object] = dict(binary_metrics(expected[label], predictions[label]))
+        metrics["mean_first_detection_seconds"] = (
+            round(sum(delays[label]) / len(delays[label]), 2) if delays[label] else None
+        )
+        metrics["false_positives"] = false_positives[label]
+        metrics["false_negatives"] = false_negatives[label]
+        label_summary[label] = metrics
 
     return {
         "clip_count": len(examples),
         "clip_level_only": True,
-        "labels": {label: binary_metrics(expected[label], predictions[label]) for label in LABELS},
+        "detection_config": {
+            "fire_confidence_threshold": settings.effective_fire_threshold,
+            "smoke_confidence_threshold": settings.effective_smoke_threshold,
+            "min_spatial_iou": settings.min_spatial_iou,
+            "min_box_area_ratio": settings.min_box_area_ratio,
+            "enhance_low_light": settings.enhance_low_light,
+            "tiling_enabled": settings.tiling_enabled,
+            "motion_filter_enabled": settings.motion_filter_enabled,
+        },
+        "labels": label_summary,
     }
 
 

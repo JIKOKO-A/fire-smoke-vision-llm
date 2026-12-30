@@ -47,8 +47,13 @@ class _StreamWorker:
     redacted_url: str
     sample_interval_seconds: float
     confidence_threshold: float | None
-    record_incident: bool
-    created_at: str
+    fire_threshold: float | None = None
+    smoke_threshold: float | None = None
+    enhance_low_light: bool | None = None
+    tiling: bool | None = None
+    motion_filter: bool | None = None
+    record_incident: bool = True
+    created_at: str = ""
     status: str = "connecting"
     error: str | None = None
     frames_analyzed: int = 0
@@ -76,6 +81,11 @@ class StreamMonitorManager:
         url: str,
         sample_interval_seconds: float = 1.0,
         confidence_threshold: float | None = None,
+        fire_threshold: float | None = None,
+        smoke_threshold: float | None = None,
+        enhance_low_light: bool | None = None,
+        tiling: bool | None = None,
+        motion_filter: bool | None = None,
         record_incident: bool = True,
     ) -> dict[str, Any]:
         validated_url = validate_stream_url(url)
@@ -94,6 +104,11 @@ class StreamMonitorManager:
                 redacted_url=redact_stream_url(validated_url),
                 sample_interval_seconds=interval,
                 confidence_threshold=confidence_threshold,
+                fire_threshold=fire_threshold,
+                smoke_threshold=smoke_threshold,
+                enhance_low_light=enhance_low_light,
+                tiling=tiling,
+                motion_filter=motion_filter,
                 record_incident=record_incident,
                 created_at=datetime.now(timezone.utc).isoformat(),
             )
@@ -177,6 +192,11 @@ class StreamMonitorManager:
                         camera_id=worker.camera_id,
                         record_incident=worker.record_incident,
                         confidence_threshold=worker.confidence_threshold,
+                        fire_threshold=worker.fire_threshold,
+                        smoke_threshold=worker.smoke_threshold,
+                        enhance_low_light=worker.enhance_low_light,
+                        tiling=worker.tiling,
+                        motion_filter=worker.motion_filter,
                     )
                     detections = result["detections"]
                     status_tag = (

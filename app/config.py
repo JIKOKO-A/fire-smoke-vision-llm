@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +17,14 @@ class Settings(BaseSettings):
     model_path: Path = Path("models/fire_smoke_best.pt")
     model_version: str = "1.0"
     confidence_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
+    fire_confidence_threshold: float | None = Field(default=None, ge=0.05, le=0.99)
+    smoke_confidence_threshold: float | None = Field(default=None, ge=0.05, le=0.99)
+    nms_iou_threshold: float = Field(default=0.45, ge=0.1, le=0.95)
+    min_box_area_ratio: float = Field(default=0.0004, ge=0.0, le=0.5)
+    min_spatial_iou: float = Field(default=0.10, ge=0.0, le=1.0)
+    enhance_low_light: bool = True
+    tiling_enabled: bool = False
+    motion_filter_enabled: bool = False
     sample_interval_seconds: float = Field(default=0.5, gt=0.0)
     confirmation_window: int = Field(default=5, gt=0)
     min_positive_frames: int = Field(default=3, gt=0)
@@ -51,6 +59,13 @@ class Settings(BaseSettings):
     smtp_from: str | None = None
     alert_email_to: str | None = None
 
+    @field_validator("fire_confidence_threshold", "smoke_confidence_threshold", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @model_validator(mode="after")
     def validate_confirmation_window(self) -> "Settings":
         if self.min_positive_frames > self.confirmation_window:
@@ -81,6 +96,22 @@ class Settings(BaseSettings):
         if self.email_alerts_enabled:
             channels.add("email")
         return frozenset(channels)
+
+    @property
+    def effective_fire_threshold(self) -> float:
+        return (
+            self.fire_confidence_threshold
+            if self.fire_confidence_threshold is not None
+            else self.confidence_threshold
+        )
+
+    @property
+    def effective_smoke_threshold(self) -> float:
+        return (
+            self.smoke_confidence_threshold
+            if self.smoke_confidence_threshold is not None
+            else self.confidence_threshold
+        )
 
     @property
     def effective_database_url(self) -> str:

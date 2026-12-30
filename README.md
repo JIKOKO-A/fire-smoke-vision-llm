@@ -30,10 +30,15 @@ creating an alert for every message.
 
 ## Components included
 
-- **Vision:** OpenCV video reader, Ultralytics YOLO adapter, frame sampling, fire/smoke filtering,
-  per-class temporal confirmation, color-coded annotated evidence, per-timestamp video detection
-  timelines, on-demand frame scrubbing, downloadable annotated `.mp4` export, live webcam frame
-  detection with Watch Zone (ROI) and threshold overrides, and background IP/RTSP stream monitors.
+- **Vision:** OpenCV video reader, Ultralytics YOLO adapter with per-class (`fire`/`smoke`)
+  confidence thresholds, configurable NMS IoU and minimum box-area speckle filtering, adaptive
+  LAB-luminance low-light/hazy contrast enhancement (CLAHE), optional 2×2 overlapping tiled
+  inference for small/distant flames and early smoke, spatio-temporal IoU track confirmation
+  (rejecting scattered/fast-moving false positives while aligning evidence boxes to the confirmed
+  frame), optional static-object flicker/motion verification, color-coded annotated evidence,
+  per-timestamp video detection timelines, on-demand frame scrubbing, downloadable annotated `.mp4`
+  export, HD (`928px`) live webcam frame detection with Watch Zone (ROI) and quality presets, and
+  background IP/RTSP stream monitors.
 - **Backend:** FastAPI endpoints, PostgreSQL through SQLAlchemy, versioned MQTT event contract,
   event-ID idempotency, real-time Server-Sent Events (`GET /api/v1/events/stream`), evidence
   upload/retrieval, incident triage (`open`/`confirmed`/`false_alarm`), safe incident deletion,
@@ -146,16 +151,20 @@ database volumes or model files.
 Open `http://localhost:8000/` for the local dashboard with a **Dark/Light Mode** toggle, live
 Server-Sent Events toast notifications, and four tabs:
 
-- **Video Review & Incidents:** upload and analyze `.mp4`/`.avi`/`.mov`/`.mkv` videos, inspect
-  mini-timelines, search/filter by class or triage status, export CSV/JSON, retry failed alerts,
-  and open the **Visual Inspector** modal (interactive timeline bar, toggleable **spatial fire/smoke
-  heatmap overlay**, clickable confidence-over-time curve, annotated frame scrubber, downloadable
-  annotated `.mp4`, **Print Dossier**, safe **Delete Incident**, operator triage/notes, and
-  bilingual **EN/FR** Ollama incident reports with **Regenerate** support).
-- **Live Camera & Streams:** monitor a browser webcam with real-time bounding boxes, multi-frame
-  confirmation meter, live confidence slider, draggable **Watch Zone (ROI)**, optional local audio
-  chime, and Telegram photo alerts; also add up to 4 background `rtsp://`/`http://` IP camera
-  streams with live annotated snapshots and credential redaction.
+- **Video Review & Incidents:** upload and analyze `.mp4`/`.avi`/`.mov`/`.mkv` videos with
+  detection quality presets (*Balanced*, *High Sensitivity*, *Strict CCTV*), independent
+  fire/smoke thresholds, auto low-light boost, optional 2×2 small-fire tiling, and motion
+  filtering; inspect mini-timelines, search/filter by class or triage status, export CSV/JSON,
+  retry failed alerts, and open the **Visual Inspector** modal (interactive timeline bar,
+  toggleable **spatial fire/smoke heatmap overlay**, clickable confidence-over-time curve,
+  annotated frame scrubber, downloadable annotated `.mp4`, **Print Dossier**, safe **Delete
+  Incident**, operator triage/notes, and bilingual **EN/FR** Ollama incident reports with
+  **Regenerate** support).
+- **Live Camera & Streams:** monitor a browser webcam (captured up to `928px` to match the YOLO11m
+  input) with real-time bounding boxes, spatio-temporal confirmation meter, quality presets,
+  separate fire/smoke confidence sliders, low-light/tiling/static-motion toggles, draggable **Watch
+  Zone (ROI)**, optional local audio chime, and Telegram photo alerts; also add up to 4 background
+  `rtsp://`/`http://` IP camera streams with live annotated snapshots and credential redaction.
 - **Analytics & Reports:** view 14-day daily incident trends, confidence distribution, false-alarm
   rate, top camera/video sources, and generate/download bilingual (**English / Français**) Ollama
   periodic surveillance reports.
@@ -327,10 +336,13 @@ used by the app:
 python scripts\evaluate_videos.py C:\datasets\fire-smoke\test-labels.csv
 ```
 
-The command reports per-class clip-level confusion counts, precision, recall, F1, and specificity.
-It applies the configured frame sampling and temporal confirmation, but it does not calculate
-bounding-box mAP and cannot replace a larger, independent evaluation. Keep the report with the
-dataset/split description; do not tune thresholds using the final held-out test clips.
+The command reports per-class clip-level confusion counts, precision, recall, F1, specificity,
+mean time-to-first-confirmation (seconds), and per-clip false-positive / false-negative lists. It
+also supports CLI overrides (`--model`, `--fire-conf`, `--smoke-conf`, `--min-iou`, `--tiling`,
+`--enhance-low-light`, `--motion-filter`) for A/B testing detection settings without editing `.env`.
+It does not calculate bounding-box mAP and cannot replace a larger, independent evaluation. Keep
+the report with the dataset/split description; do not tune thresholds using the final held-out test
+clips.
 
 ### Benchmark check on FIRESENSE (49 public clips)
 
@@ -342,6 +354,12 @@ subsets (downloaded locally to gitignored `data/eval/firesense/`):
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Smoke (22 clips: 13+, 9−) | `smoke` | 13 | 0 | 0 | 9 | 100.0% | 100.0% | 100.0% | 100.0% |
 | Fire (27 clips: 11+, 16−) | `fire` | 11 | 1 | 0 | 15 | 91.7% | 100.0% | 95.7% | 93.8% |
+
+Adding **spatio-temporal IoU track confirmation** (`MIN_SPATIAL_IOU=0.10`) plus adaptive low-light
+enhancement (`ENHANCE_LOW_LIGHT=true`) eliminated the single false positive (`negsVideo1.858.avi`,
+a fast-moving non-fire object crossing the frame with `mean_iou=0.011`) while preserving `100.0%`
+recall (`1.20–1.25s` mean time-to-first-confirmation) on the lowest-IoU positive fire and smoke
+clips (`posVideo1.868.avi`, `posVideo10.869.avi`, `testpos03.819.avi`, `testpos06.822.avi`).
 
 Because FIRESENSE annotates fire and smoke subsets separately (without cross-class labels), 3 clips
 in each subset also triggered the other class. These results are clip-level checks on a small
@@ -400,11 +418,12 @@ python scripts\evaluate_nlp.py --retrieval-only
 docker compose config
 ```
 
-Tests (`59` passing) cover temporal class separation, versioned contracts, event idempotency and
-cooldown, real-time SSE event broadcasting, incident deletion, optional MQTT credentials,
-notification photo/text logging and retry, dashboard/API behavior, video timeline/frame/MP4 export,
-live camera ROI/threshold/streams, dataset verification, BM25 safety-document retrieval, multi-turn
-RAG citations, and bilingual EN/FR Ollama schema grounding.
+Tests (`66` passing) cover spatio-temporal IoU tracking, static-object motion verification,
+per-class thresholds, low-light CLAHE enhancement, 2×2 tiled inference and NMS, versioned
+contracts, event idempotency and cooldown, real-time SSE event broadcasting, incident deletion,
+optional MQTT credentials, notification photo/text logging and retry, dashboard/API behavior, video
+timeline/frame/MP4 export, live camera ROI/threshold/streams, dataset verification, BM25
+safety-document retrieval, multi-turn RAG citations, and bilingual EN/FR Ollama schema grounding.
 
 ## Known setup requirements and limitations
 

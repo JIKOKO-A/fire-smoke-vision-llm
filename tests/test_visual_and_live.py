@@ -470,3 +470,80 @@ def test_delete_incident_and_sse_event_broker(tmp_path, monkeypatch) -> None:
     assert sse_chunk.startswith("event: incident_created\ndata: ")
     payload = json.loads(sse_chunk.split("data: ", 1)[1])
     assert payload["data"]["incident_id"] == "sse_1"
+
+
+def test_live_detection_quality_options_and_health_config(tmp_path, monkeypatch) -> None:
+    model_file = tmp_path / "dummy.onnx"
+    model_file.write_bytes(b"weights")
+
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "qual.db"))
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
+    monkeypatch.setenv("EVIDENCE_DIR", str(tmp_path / "evidence"))
+    monkeypatch.setenv("MODEL_PATH", str(model_file))
+    monkeypatch.setenv("API_ACCESS_TOKEN", "")
+    monkeypatch.setenv("CONFIRMATION_WINDOW", "3")
+    monkeypatch.setenv("MIN_POSITIVE_FRAMES", "2")
+    monkeypatch.setenv("MQTT_ENABLED", "false")
+    monkeypatch.setenv("GENAI_ENABLED", "false")
+    get_settings.cache_clear()
+
+    static_img = np.full((120, 160, 3), 50, dtype=np.uint8)
+    ok, enc_static = cv2.imencode(".jpg", static_img)
+    assert ok
+    captured_kwargs: list[dict] = []
+
+    try:
+        with TestClient(app) as client:
+            services = client.app.state.services
+
+            def fake_predict(_frame, **kwargs):
+                captured_kwargs.append(kwargs)
+                return (Detection(label="fire", confidence=0.82, xyxy=(20, 20, 80, 80)),)
+
+            monkeypatch.setattr(services.detector, "predict", fake_predict)
+
+            health = client.get("/health").json()
+            assert health["detection_config"]["min_spatial_iou"] == 0.1
+            assert health["detection_config"]["enhance_low_light"] is True
+
+            # Frame 1 with motion_filter=true passes (baseline frame)
+            r1 = client.post(
+                "/api/v1/live/frame",
+                files={"file": ("f1.jpg", enc_static.tobytes(), "image/jpeg")},
+                data={
+                    "camera_id": "cam-qual",
+                    "fire_confidence_threshold": "0.45",
+                    "smoke_confidence_threshold": "0.25",
+                    "enhance_low_light": "true",
+                    "tiling": "false",
+                    "motion_filter": "true",
+                },
+            )
+            # Frame 2 identical static image -> motion filter rejects static box!
+            r2 = client.post(
+                "/api/v1/live/frame",
+                files={"file": ("f2.jpg", enc_static.tobytes(), "image/jpeg")},
+                data={
+                    "camera_id": "cam-qual",
+                    "fire_confidence_threshold": "0.45",
+                    "smoke_confidence_threshold": "0.25",
+                    "enhance_low_light": "true",
+                    "tiling": "false",
+                    "motion_filter": "true",
+                },
+            )
+
+        assert r1.status_code == 200
+        assert r2.status_code == 200
+        d1 = r1.json()
+        d2 = r2.json()
+        assert d1["fire_confidence_threshold"] == 0.45
+        assert d1["smoke_confidence_threshold"] == 0.25
+        assert d1["motion_filter"] is True
+        assert len(d1["detections"]) == 1
+        assert d2["detections"] == []
+        assert d2["confirmed"] is False
+        assert captured_kwargs[0]["fire_threshold"] == 0.45
+        assert captured_kwargs[0]["smoke_threshold"] == 0.25
+    finally:
+        get_settings.cache_clear()

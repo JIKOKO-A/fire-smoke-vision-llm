@@ -13,10 +13,10 @@ import numpy as np
 
 from app.config import Settings
 from app.contracts import ConfirmedIncidentEvent
-from app.detection import YoloDetector, annotate_frame
+from app.detection import YoloDetector, annotate_frame, invoke_detector
 from app.domain import Detection
 from app.messaging import IncidentEventHandler, MqttRuntime
-from app.temporal import TemporalConfirmer
+from app.temporal import MotionVerifier, TemporalConfirmer
 
 logger = logging.getLogger(__name__)
 MAX_LIVE_SESSIONS = 32
@@ -25,6 +25,7 @@ MAX_LIVE_SESSIONS = 32
 @dataclass
 class _LiveSession:
     confirmer: TemporalConfirmer
+    motion_verifier: MotionVerifier = field(default_factory=MotionVerifier)
     frame_index: int = 0
     last_activity: float = field(default_factory=time.monotonic)
     last_incident_at: float | None = None
@@ -54,15 +55,31 @@ class LiveCameraService:
         camera_id: str,
         record_incident: bool = False,
         confidence_threshold: float | None = None,
+        fire_threshold: float | None = None,
+        smoke_threshold: float | None = None,
+        enhance_low_light: bool | None = None,
+        tiling: bool | None = None,
+        motion_filter: bool | None = None,
         roi: tuple[float, float, float, float] | None = None,
     ) -> dict[str, Any]:
         started = time.perf_counter()
-        raw_detections = self._detector.predict(frame, confidence_threshold=confidence_threshold)
+        raw_detections = invoke_detector(
+            self._detector,
+            frame,
+            confidence_threshold=confidence_threshold,
+            fire_threshold=fire_threshold,
+            smoke_threshold=smoke_threshold,
+            enhance_low_light=enhance_low_light,
+            tiling=tiling,
+        )
         height, width = frame.shape[:2]
         detections = (
             _filter_detections_by_roi(raw_detections, roi, width, height)
             if roi is not None
             else raw_detections
+        )
+        use_motion = (
+            self._settings.motion_filter_enabled if motion_filter is None else bool(motion_filter)
         )
         inference_ms = round((time.perf_counter() - started) * 1000.0, 1)
 
@@ -76,6 +93,11 @@ class LiveCameraService:
             session.frame_index += 1
             session.last_activity = now_mono
             frame_index = session.frame_index
+
+            if use_motion:
+                detections = session.motion_verifier.filter(frame, detections)
+            else:
+                session.motion_verifier.reset()
 
             confirmed = session.confirmer.add(detections)
             positive_counts = session.confirmer.positive_frames_by_label
@@ -125,11 +147,23 @@ class LiveCameraService:
             incident_recorded = True
 
         confirmed_labels = sorted({item.label for item in confirmed}) if confirmed else []
-        effective_threshold = (
-            self._settings.confidence_threshold
+        base_fire = (
+            self._settings.effective_fire_threshold
             if confidence_threshold is None
-            else max(0.05, min(0.99, float(confidence_threshold)))
+            else float(confidence_threshold)
         )
+        base_smoke = (
+            self._settings.effective_smoke_threshold
+            if confidence_threshold is None
+            else float(confidence_threshold)
+        )
+        effective_fire = max(
+            0.05, min(0.99, float(fire_threshold if fire_threshold is not None else base_fire))
+        )
+        effective_smoke = max(
+            0.05, min(0.99, float(smoke_threshold if smoke_threshold is not None else base_smoke))
+        )
+        effective_threshold = min(effective_fire, effective_smoke)
         return {
             "camera_id": camera_id,
             "frame_index": frame_index,
@@ -137,6 +171,15 @@ class LiveCameraService:
             "frame_height": height,
             "inference_ms": inference_ms,
             "confidence_threshold": round(effective_threshold, 2),
+            "fire_confidence_threshold": round(effective_fire, 2),
+            "smoke_confidence_threshold": round(effective_smoke, 2),
+            "enhance_low_light": (
+                self._settings.enhance_low_light
+                if enhance_low_light is None
+                else bool(enhance_low_light)
+            ),
+            "tiling": self._settings.tiling_enabled if tiling is None else bool(tiling),
+            "motion_filter": use_motion,
             "roi": list(roi) if roi is not None else None,
             "detections": [
                 {
@@ -173,6 +216,7 @@ class LiveCameraService:
             confirmer=TemporalConfirmer(
                 self._settings.confirmation_window,
                 self._settings.min_positive_frames,
+                min_spatial_iou=self._settings.min_spatial_iou,
             ),
             last_activity=now_mono,
         )

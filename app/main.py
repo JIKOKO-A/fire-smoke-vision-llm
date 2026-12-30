@@ -69,6 +69,7 @@ class HealthResponse(BaseModel):
     mqtt_enabled: bool
     genai_enabled: bool
     notifications_configured: bool
+    detection_config: dict[str, float | int | bool] = Field(default_factory=dict)
 
 
 class ChatTurn(BaseModel):
@@ -99,6 +100,11 @@ class StreamCreateRequest(BaseModel):
     url: str = Field(min_length=8, max_length=1024)
     sample_interval_seconds: float = Field(default=1.0, ge=0.25, le=10.0)
     confidence_threshold: float | None = Field(default=None, ge=0.05, le=0.99)
+    fire_confidence_threshold: float | None = Field(default=None, ge=0.05, le=0.99)
+    smoke_confidence_threshold: float | None = Field(default=None, ge=0.05, le=0.99)
+    enhance_low_light: bool | None = None
+    tiling: bool | None = None
+    motion_filter: bool | None = None
     record_incident: bool = True
 
 
@@ -234,17 +240,30 @@ def _services(request: Request) -> AppState:
 def health(request: Request) -> HealthResponse:
     services = _services(request)
     ready = services.detector.ready
+    cfg = services.settings
     return HealthResponse(
         status="ok",
         model_ready=ready,
         message=(
             "Fine-tuned fire/smoke model is ready"
             if ready
-            else f"Place a fine-tuned model at {services.settings.model_path}"
+            else f"Place a fine-tuned model at {cfg.model_path}"
         ),
-        mqtt_enabled=services.settings.mqtt_enabled,
-        genai_enabled=services.settings.genai_enabled,
-        notifications_configured=services.settings.notifications_configured,
+        mqtt_enabled=cfg.mqtt_enabled,
+        genai_enabled=cfg.genai_enabled,
+        notifications_configured=cfg.notifications_configured,
+        detection_config={
+            "fire_confidence_threshold": cfg.effective_fire_threshold,
+            "smoke_confidence_threshold": cfg.effective_smoke_threshold,
+            "nms_iou_threshold": cfg.nms_iou_threshold,
+            "min_box_area_ratio": cfg.min_box_area_ratio,
+            "min_spatial_iou": cfg.min_spatial_iou,
+            "confirmation_window": cfg.confirmation_window,
+            "min_positive_frames": cfg.min_positive_frames,
+            "enhance_low_light": cfg.enhance_low_light,
+            "tiling_enabled": cfg.tiling_enabled,
+            "motion_filter_enabled": cfg.motion_filter_enabled,
+        },
     )
 
 
@@ -257,6 +276,11 @@ async def create_analysis(
     request: Request,
     background_tasks: BackgroundTasks,
     file: Annotated[UploadFile, File(description="A supported recorded video")],
+    fire_confidence_threshold: Annotated[float | None, Form()] = None,
+    smoke_confidence_threshold: Annotated[float | None, Form()] = None,
+    enhance_low_light: Annotated[bool | None, Form()] = None,
+    tiling: Annotated[bool | None, Form()] = None,
+    motion_filter: Annotated[bool | None, Form()] = None,
 ) -> AnalysisAccepted:
     services = _services(request)
     if not services.detector.ready:
@@ -264,6 +288,12 @@ async def create_analysis(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"Fine-tuned model is missing: {services.settings.model_path}",
         )
+    for name, val in (
+        ("fire_confidence_threshold", fire_confidence_threshold),
+        ("smoke_confidence_threshold", smoke_confidence_threshold),
+    ):
+        if val is not None and not (0.05 <= val <= 0.99):
+            raise HTTPException(status_code=422, detail=f"{name} must be between 0.05 and 0.99")
 
     original_name = file.filename or "video"
     suffix = Path(PureWindowsPath(original_name).name).suffix.lower()
@@ -304,6 +334,11 @@ async def create_analysis(
         services,
         analysis_id,
         video_path,
+        fire_threshold=fire_confidence_threshold,
+        smoke_threshold=smoke_confidence_threshold,
+        enhance_low_light=enhance_low_light,
+        tiling=tiling,
+        motion_filter=motion_filter,
     )
     return AnalysisAccepted(analysis_id=analysis_id, status="queued")
 
@@ -312,9 +347,23 @@ def _process_analysis(
     services: AppState,
     analysis_id: str,
     video_path: Path,
+    *,
+    fire_threshold: float | None = None,
+    smoke_threshold: float | None = None,
+    enhance_low_light: bool | None = None,
+    tiling: bool | None = None,
+    motion_filter: bool | None = None,
 ) -> None:
     try:
-        services.processor.process(analysis_id, video_path)
+        services.processor.process(
+            analysis_id,
+            video_path,
+            fire_threshold=fire_threshold,
+            smoke_threshold=smoke_threshold,
+            enhance_low_light=enhance_low_light,
+            tiling=tiling,
+            motion_filter=motion_filter,
+        )
     except (
         OSError,
         RuntimeError,
@@ -633,6 +682,11 @@ async def analyze_live_frame(
     camera_id: Annotated[str, Form()] = "live-webcam",
     record_incident: Annotated[bool, Form()] = False,
     confidence_threshold: Annotated[float | None, Form()] = None,
+    fire_confidence_threshold: Annotated[float | None, Form()] = None,
+    smoke_confidence_threshold: Annotated[float | None, Form()] = None,
+    enhance_low_light: Annotated[bool | None, Form()] = None,
+    tiling: Annotated[bool | None, Form()] = None,
+    motion_filter: Annotated[bool | None, Form()] = None,
     roi: Annotated[str | None, Form()] = None,
 ) -> dict:
     services = _services(request)
@@ -647,10 +701,13 @@ async def analyze_live_frame(
             status_code=422,
             detail="camera_id must be 1-64 characters using letters, numbers, _, -, or .",
         )
-    if confidence_threshold is not None and not (0.05 <= confidence_threshold <= 0.99):
-        raise HTTPException(
-            status_code=422, detail="confidence_threshold must be between 0.05 and 0.99"
-        )
+    for name, val in (
+        ("confidence_threshold", confidence_threshold),
+        ("fire_confidence_threshold", fire_confidence_threshold),
+        ("smoke_confidence_threshold", smoke_confidence_threshold),
+    ):
+        if val is not None and not (0.05 <= val <= 0.99):
+            raise HTTPException(status_code=422, detail=f"{name} must be between 0.05 and 0.99")
     parsed_roi = _parse_roi(roi)
     try:
         content = await file.read(MAX_LIVE_FRAME_BYTES + 1)
@@ -671,6 +728,11 @@ async def analyze_live_frame(
         camera_id=cleaned_camera,
         record_incident=record_incident,
         confidence_threshold=confidence_threshold,
+        fire_threshold=fire_confidence_threshold,
+        smoke_threshold=smoke_confidence_threshold,
+        enhance_low_light=enhance_low_light,
+        tiling=tiling,
+        motion_filter=motion_filter,
         roi=parsed_roi,
     )
 
@@ -713,6 +775,11 @@ def create_stream(payload: StreamCreateRequest, request: Request) -> dict:
             url=payload.url,
             sample_interval_seconds=payload.sample_interval_seconds,
             confidence_threshold=payload.confidence_threshold,
+            fire_threshold=payload.fire_confidence_threshold,
+            smoke_threshold=payload.smoke_confidence_threshold,
+            enhance_low_light=payload.enhance_low_light,
+            tiling=payload.tiling,
+            motion_filter=payload.motion_filter,
             record_incident=payload.record_incident,
         )
     except ValueError as exc:

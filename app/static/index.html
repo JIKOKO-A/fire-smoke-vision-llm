@@ -797,7 +797,40 @@
             <form id="upload-form" class="upload-box">
               <label for="video-file"><strong>Analyze recorded video</strong> (.mp4, .avi, .mov, .mkv):</label>
               <input id="video-file" type="file" accept=".mp4,.mov,.avi,.mkv,video/*">
+              <label>
+                Preset:
+                <select id="upload-preset" aria-label="Video detection quality preset">
+                  <option value="balanced" selected>Balanced (Default)</option>
+                  <option value="high_sensitivity">High Sensitivity (Early Smoke / Distant Fire)</option>
+                  <option value="strict">Strict CCTV (Reject Static Objects)</option>
+                </select>
+              </label>
               <button id="upload-btn" type="submit">Upload &amp; Detect</button>
+              <details class="citation-details" style="flex:1 0 100%;">
+                <summary>Detection quality options (per-class thresholds, low-light boost, 2&times;2 tiling, motion filter)</summary>
+                <div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;margin-top:0.55rem;">
+                  <label>
+                    Fire threshold: <strong id="upload-fire-val">35%</strong>
+                    <input id="upload-fire-conf" type="range" min="0.15" max="0.85" step="0.05" value="0.35" style="width:96px;" aria-label="Video fire confidence threshold">
+                  </label>
+                  <label>
+                    Smoke threshold: <strong id="upload-smoke-val">35%</strong>
+                    <input id="upload-smoke-conf" type="range" min="0.15" max="0.85" step="0.05" value="0.35" style="width:96px;" aria-label="Video smoke confidence threshold">
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;">
+                    <input id="upload-low-light" type="checkbox" checked>
+                    Auto low-light boost (CLAHE)
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;">
+                    <input id="upload-tiling" type="checkbox">
+                    2&times;2 small-fire tiling (slower, higher recall)
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;">
+                    <input id="upload-motion" type="checkbox">
+                    Reject static objects (flicker/motion)
+                  </label>
+                </div>
+              </details>
               <div id="upload-progress-wrap" class="upload-progress" hidden>
                 <span id="upload-status" class="muted" role="status" aria-live="polite">Uploading…</span>
                 <progress id="upload-progress" aria-label="Video analysis progress"></progress>
@@ -873,8 +906,20 @@
                 </select>
               </label>
               <label>
-                Threshold: <strong id="live-conf-val">35%</strong>
-                <input id="live-conf" type="range" min="0.20" max="0.85" step="0.05" value="0.35" style="width:100px;" aria-label="Confidence threshold">
+                Preset:
+                <select id="live-preset" aria-label="Live detection quality preset">
+                  <option value="balanced" selected>Balanced</option>
+                  <option value="high_sensitivity">Early Smoke / High Sens.</option>
+                  <option value="strict">Strict CCTV</option>
+                </select>
+              </label>
+              <label>
+                Fire: <strong id="live-fire-val">35%</strong>
+                <input id="live-fire-conf" type="range" min="0.15" max="0.85" step="0.05" value="0.35" style="width:86px;" aria-label="Live fire confidence threshold">
+              </label>
+              <label>
+                Smoke: <strong id="live-smoke-val">35%</strong>
+                <input id="live-smoke-conf" type="range" min="0.15" max="0.85" step="0.05" value="0.35" style="width:86px;" aria-label="Live smoke confidence threshold">
               </label>
               <label>
                 Camera ID:
@@ -882,6 +927,18 @@
               </label>
               <button id="live-roi-draw" type="button" class="secondary small">Draw Watch Zone</button>
               <button id="live-roi-clear" type="button" class="secondary small" hidden>Clear Zone</button>
+              <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;">
+                <input id="live-low-light" type="checkbox" checked>
+                Low-light boost
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;">
+                <input id="live-tiling" type="checkbox">
+                2&times;2 tiling
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;">
+                <input id="live-motion" type="checkbox">
+                Reject static
+              </label>
               <label style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;">
                 <input id="live-record" type="checkbox" checked>
                 Record &amp; Telegram alerts
@@ -1727,6 +1784,44 @@
       const uploadWrap = document.querySelector("#upload-progress-wrap");
       const uploadStatus = document.querySelector("#upload-status");
       const uploadProgress = document.querySelector("#upload-progress");
+      const uploadPreset = document.querySelector("#upload-preset");
+      const uploadFireSlider = document.querySelector("#upload-fire-conf");
+      const uploadFireVal = document.querySelector("#upload-fire-val");
+      const uploadSmokeSlider = document.querySelector("#upload-smoke-conf");
+      const uploadSmokeVal = document.querySelector("#upload-smoke-val");
+      const uploadLowLight = document.querySelector("#upload-low-light");
+      const uploadTiling = document.querySelector("#upload-tiling");
+      const uploadMotion = document.querySelector("#upload-motion");
+
+      const DETECTION_PRESETS = {
+        balanced: { fire: "0.35", smoke: "0.35", lowLight: true, tiling: false, motion: false },
+        high_sensitivity: { fire: "0.30", smoke: "0.25", lowLight: true, tiling: true, motion: false },
+        strict: { fire: "0.45", smoke: "0.40", lowLight: true, tiling: false, motion: true }
+      };
+
+      function applyPresetToControls(presetName, fireEl, fireLbl, smokeEl, smokeLbl, lowEl, tileEl, motionEl, allowTiling) {
+        const p = DETECTION_PRESETS[presetName] || DETECTION_PRESETS.balanced;
+        fireEl.value = p.fire;
+        fireLbl.textContent = `${Math.round(Number(p.fire) * 100)}%`;
+        smokeEl.value = p.smoke;
+        smokeLbl.textContent = `${Math.round(Number(p.smoke) * 100)}%`;
+        lowEl.checked = p.lowLight;
+        tileEl.checked = allowTiling ? p.tiling : false;
+        motionEl.checked = p.motion;
+      }
+
+      uploadFireSlider.addEventListener("input", () => {
+        uploadFireVal.textContent = `${Math.round(Number(uploadFireSlider.value) * 100)}%`;
+      });
+      uploadSmokeSlider.addEventListener("input", () => {
+        uploadSmokeVal.textContent = `${Math.round(Number(uploadSmokeSlider.value) * 100)}%`;
+      });
+      uploadPreset.addEventListener("change", () => {
+        applyPresetToControls(
+          uploadPreset.value, uploadFireSlider, uploadFireVal, uploadSmokeSlider, uploadSmokeVal,
+          uploadLowLight, uploadTiling, uploadMotion, true
+        );
+      });
 
       uploadForm.addEventListener("submit", async event => {
         event.preventDefault();
@@ -1739,6 +1834,11 @@
         try {
           const body = new FormData();
           body.append("file", file);
+          body.append("fire_confidence_threshold", uploadFireSlider.value);
+          body.append("smoke_confidence_threshold", uploadSmokeSlider.value);
+          body.append("enhance_low_light", uploadLowLight.checked ? "true" : "false");
+          body.append("tiling", uploadTiling.checked ? "true" : "false");
+          body.append("motion_filter", uploadMotion.checked ? "true" : "false");
           const accepted = await (await request("/api/v1/analyses", { method: "POST", body })).json();
           const analysisId = accepted.analysis_id;
           uploadStatus.textContent = `Analyzing ${file.name} for fire and smoke…`;
@@ -2383,8 +2483,14 @@
       const liveStopBtn = document.querySelector("#live-stop");
       const liveDeviceSelect = document.querySelector("#live-device");
       const liveIntervalSelect = document.querySelector("#live-interval");
-      const liveConfSlider = document.querySelector("#live-conf");
-      const liveConfVal = document.querySelector("#live-conf-val");
+      const livePresetSelect = document.querySelector("#live-preset");
+      const liveFireSlider = document.querySelector("#live-fire-conf");
+      const liveFireVal = document.querySelector("#live-fire-val");
+      const liveSmokeSlider = document.querySelector("#live-smoke-conf");
+      const liveSmokeVal = document.querySelector("#live-smoke-val");
+      const liveLowLightCheckbox = document.querySelector("#live-low-light");
+      const liveTilingCheckbox = document.querySelector("#live-tiling");
+      const liveMotionCheckbox = document.querySelector("#live-motion");
       const liveCameraIdInput = document.querySelector("#live-camera-id");
       const liveRecordCheckbox = document.querySelector("#live-record");
       const liveSoundCheckbox = document.querySelector("#live-sound");
@@ -2412,8 +2518,17 @@
       let lastChimeAt = 0;
       let audioCtx = null;
 
-      liveConfSlider.addEventListener("input", () => {
-        liveConfVal.textContent = `${Math.round(Number(liveConfSlider.value) * 100)}%`;
+      liveFireSlider.addEventListener("input", () => {
+        liveFireVal.textContent = `${Math.round(Number(liveFireSlider.value) * 100)}%`;
+      });
+      liveSmokeSlider.addEventListener("input", () => {
+        liveSmokeVal.textContent = `${Math.round(Number(liveSmokeSlider.value) * 100)}%`;
+      });
+      livePresetSelect.addEventListener("change", () => {
+        applyPresetToControls(
+          livePresetSelect.value, liveFireSlider, liveFireVal, liveSmokeSlider, liveSmokeVal,
+          liveLowLightCheckbox, liveTilingCheckbox, liveMotionCheckbox, false
+        );
       });
 
       function playAlertChime() {
@@ -2524,8 +2639,8 @@
           const constraints = {
             audio: false,
             video: deviceId
-              ? { deviceId: { exact: deviceId }, width: { ideal: 640 }, height: { ideal: 480 } }
-              : { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } }
+              ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+              : { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } }
           };
           liveStream = await navigator.mediaDevices.getUserMedia(constraints);
           liveVideo.srcObject = liveStream;
@@ -2572,13 +2687,13 @@
 
       async function processLiveFrame() {
         if (!liveRunning || !liveVideo.videoWidth || !liveVideo.videoHeight) { scheduleNextLiveFrame(250); return; }
-        const scale = Math.min(1, 640 / liveVideo.videoWidth);
+        const scale = Math.min(1, 928 / liveVideo.videoWidth);
         const w = Math.max(1, Math.round(liveVideo.videoWidth * scale));
         const h = Math.max(1, Math.round(liveVideo.videoHeight * scale));
         captureCanvas.width = w; captureCanvas.height = h;
         captureCanvas.getContext("2d").drawImage(liveVideo, 0, 0, w, h);
 
-        const blob = await new Promise(resolve => captureCanvas.toBlob(resolve, "image/jpeg", 0.8));
+        const blob = await new Promise(resolve => captureCanvas.toBlob(resolve, "image/jpeg", 0.88));
         if (!blob || !liveRunning) { scheduleNextLiveFrame(Number(liveIntervalSelect.value) || 250); return; }
 
         const camId = (liveCameraIdInput.value || "live-webcam").trim() || "live-webcam";
@@ -2586,7 +2701,11 @@
         body.append("file", blob, "frame.jpg");
         body.append("camera_id", camId);
         body.append("record_incident", liveRecordCheckbox.checked ? "true" : "false");
-        body.append("confidence_threshold", liveConfSlider.value);
+        body.append("fire_confidence_threshold", liveFireSlider.value);
+        body.append("smoke_confidence_threshold", liveSmokeSlider.value);
+        body.append("enhance_low_light", liveLowLightCheckbox.checked ? "true" : "false");
+        body.append("tiling", liveTilingCheckbox.checked ? "true" : "false");
+        body.append("motion_filter", liveMotionCheckbox.checked ? "true" : "false");
         if (liveRoi) body.append("roi", liveRoi.join(","));
 
         try {
@@ -2601,7 +2720,7 @@
           const maxPos = Object.values(conf.positive_frames || {}).reduce((a, b) => Math.max(a, b), 0);
           liveConfirmProgress.max = conf.min_positive_frames || 3;
           liveConfirmProgress.value = Math.min(maxPos, conf.min_positive_frames || 3);
-          liveConfirmLabel.textContent = `Multi-frame confirmation: ${maxPos} / ${conf.min_positive_frames || 3} frames`;
+          liveConfirmLabel.textContent = `Spatio-temporal confirmation: ${maxPos} / ${conf.min_positive_frames || 3} overlapping frames`;
 
           if (result.confirmed) {
             const labels = (result.confirmed_labels || []).join(", ").toUpperCase();
@@ -2736,7 +2855,11 @@
               camera_id: document.querySelector("#stream-camera-id").value.trim(),
               url: document.querySelector("#stream-url").value.trim(),
               sample_interval_seconds: Number(document.querySelector("#stream-interval").value) || 1.0,
-              confidence_threshold: Number(liveConfSlider.value),
+              fire_confidence_threshold: Number(liveFireSlider.value),
+              smoke_confidence_threshold: Number(liveSmokeSlider.value),
+              enhance_low_light: liveLowLightCheckbox.checked,
+              tiling: liveTilingCheckbox.checked,
+              motion_filter: liveMotionCheckbox.checked,
               record_incident: document.querySelector("#stream-record").checked
             })
           });

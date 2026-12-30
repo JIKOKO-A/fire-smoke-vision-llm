@@ -478,6 +478,11 @@ def list_analyses(request: Request, limit: int = 20) -> list[dict]:
     rows = services.repository.list_analyses(limit=limit)
     for row in rows:
         video_path = _resolve_analysis_video(row, services.settings)
+        if video_path is not None and not row.get("duration_seconds"):
+            probed = _probe_video_metadata(video_path)
+            for key, value in probed.items():
+                if not row.get(key):
+                    row[key] = value
         row["has_video"] = video_path is not None
         row["browser_playable"] = bool(
             video_path is not None and video_path.suffix.lower() == ".mp4"

@@ -904,7 +904,8 @@
         color: var(--ink);
         transition: background-color 0.14s ease, border-color 0.14s ease;
       }
-      .chip:hover { border-color: var(--accent); background: var(--accent-soft); }
+      .chip:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+      .chip:disabled { opacity: 0.5; cursor: not-allowed; }
       .chip.fire { border-color: var(--fire-border); background: var(--fire-bg); color: var(--fire); }
       .chip.smoke { border-color: var(--smoke-border); background: var(--smoke-bg); color: var(--smoke); }
 
@@ -1190,7 +1191,23 @@
           padding: 0.8rem 1rem;
           gap: 0.7rem;
         }
-        .nav-label, .telemetry-box, .safety-note { display: none; }
+        .nav-label { display: none; }
+        .sidebar-footer {
+          margin-block-start: 0;
+          gap: 0.45rem;
+        }
+        .telemetry-box {
+          padding: 0.5rem 0.65rem;
+          gap: 0.35rem;
+        }
+        .telemetry-list {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.35rem 0.85rem;
+        }
+        .safety-note {
+          padding: 0.42rem 0.6rem;
+        }
         [role="tablist"] {
           flex-direction: row;
           overflow-x: auto;
@@ -1803,7 +1820,8 @@
       let loadedIncidents = [];
       let loadedAnalyses = [];
       let analyticsData = null;
-      const activeBlobUrls = new Set();
+      const incidentBlobUrls = new Set();
+      const streamBlobUrls = new Set();
 
       const statusBox = document.querySelector("#status");
       const topbarViewTitle = document.querySelector("#topbar-view-title");
@@ -1827,10 +1845,11 @@
       ];
 
       const authHeaders = () => (apiToken ? { Authorization: `Bearer ${apiToken}` } : {});
-      const trackBlobUrl = url => { activeBlobUrls.add(url); return url; };
-      function clearTrackedBlobs() {
-        for (const url of activeBlobUrls) URL.revokeObjectURL(url);
-        activeBlobUrls.clear();
+      const trackIncidentBlob = url => { incidentBlobUrls.add(url); return url; };
+      const trackStreamBlob = url => { streamBlobUrls.add(url); return url; };
+      function clearBlobSet(urlSet) {
+        for (const url of urlSet) URL.revokeObjectURL(url);
+        urlSet.clear();
       }
 
       /* ===================== DARK MODE TOGGLE (Modern Web Guidance) ===================== */
@@ -2283,7 +2302,7 @@
             `Showing ${loadedIncidents.length} incident(s) across ${loadedAnalyses.length} analyzed video(s)${iouText}`;
 
           renderAnalysesGrid();
-          clearTrackedBlobs();
+          clearBlobSet(incidentBlobUrls);
           incidentBody.replaceChildren();
           if (!loadedIncidents.length) {
             const row = document.createElement("tr");
@@ -2316,7 +2335,7 @@
           thumbBtn.append(img);
           request(`/api/v1/incidents/${encodeURIComponent(incident.id)}/evidence`)
             .then(r => r.blob())
-            .then(blob => { img.src = trackBlobUrl(URL.createObjectURL(blob)); })
+            .then(blob => { img.src = trackIncidentBlob(URL.createObjectURL(blob)); })
             .catch(() => {
               thumbBtn.replaceChildren();
               const span = document.createElement("span");
@@ -2587,7 +2606,8 @@
 
       let inspectorState = {
         analysis: null, incident: null, duration: 0, currentTime: 0,
-        videoMode: false, heatmapOn: false, frameBlobUrl: null, videoBlobUrl: null, frameReqSeq: 0
+        videoMode: false, heatmapOn: false, frameBlobUrl: null, videoBlobUrl: null,
+        frameReqSeq: 0, reportReqSeq: 0
       };
 
       function cleanupInspectorMedia() {
@@ -2635,16 +2655,8 @@
         }
       });
 
-      function drawSpatialHeatmap() {
-        const ctx = inspectorCanvas.getContext("2d");
-        const mediaEl = inspectorState.videoMode ? inspectorVideo : inspectorImg;
-        const rect = mediaEl.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        inspectorCanvas.width = Math.round(rect.width);
-        inspectorCanvas.height = Math.round(rect.height);
-        ctx.clearRect(0, 0, inspectorCanvas.width, inspectorCanvas.height);
+      function renderHeatmapLayer(ctx, mediaEl, rect) {
         if (!inspectorState.heatmapOn || !inspectorState.analysis) return;
-
         const srcW = inspectorState.analysis.width || mediaEl.naturalWidth || mediaEl.videoWidth || rect.width;
         const srcH = inspectorState.analysis.height || mediaEl.naturalHeight || mediaEl.videoHeight || rect.height;
         const scale = Math.min(rect.width / srcW, rect.height / srcH);
@@ -2676,6 +2688,42 @@
             ctx.fill();
           }
         }
+      }
+
+      function renderInspectorVideoOverlay(t) {
+        if (!inspectorState.analysis) return;
+        const points = inspectorState.analysis.timeline || [];
+        let best = null, bestDelta = 0.75;
+        for (const p of points) {
+          const delta = Math.abs(Number(p.t) - t);
+          if (delta <= bestDelta) { bestDelta = delta; best = p; }
+        }
+        const dets = best ? best.detections : [];
+        const rect = inspectorVideo.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        inspectorCanvas.width = Math.round(rect.width);
+        inspectorCanvas.height = Math.round(rect.height);
+        const ctx = inspectorCanvas.getContext("2d");
+        ctx.clearRect(0, 0, inspectorCanvas.width, inspectorCanvas.height);
+        if (inspectorState.heatmapOn) renderHeatmapLayer(ctx, inspectorVideo, rect);
+        drawOverlayBoxes(inspectorCanvas, inspectorVideo, dets, inspectorState.analysis.width, inspectorState.analysis.height, null, false);
+        inspectorStageBadge.textContent = dets.length
+          ? `Playing @ ${formatTime(t)} • ${dets.length} detection(s)`
+          : `Playing @ ${formatTime(t)}`;
+      }
+
+      function drawSpatialHeatmap() {
+        if (inspectorState.videoMode) {
+          renderInspectorVideoOverlay(inspectorVideo.currentTime || inspectorState.currentTime);
+          return;
+        }
+        const ctx = inspectorCanvas.getContext("2d");
+        const rect = inspectorImg.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        inspectorCanvas.width = Math.round(rect.width);
+        inspectorCanvas.height = Math.round(rect.height);
+        ctx.clearRect(0, 0, inspectorCanvas.width, inspectorCanvas.height);
+        renderHeatmapLayer(ctx, inspectorImg, rect);
       }
 
       toggleHeatmapBtn.addEventListener("click", () => {
@@ -2808,13 +2856,15 @@
         return { rect, srcW, srcH, scale, drawW, drawH, offsetX: (rect.width - drawW) / 2, offsetY: (rect.height - drawH) / 2 };
       }
 
-      function drawOverlayBoxes(canvas, mediaEl, detections, frameW, frameH, roi = null) {
+      function drawOverlayBoxes(canvas, mediaEl, detections, frameW, frameH, roi = null, clearCanvas = true) {
         const geom = getMediaContentRect(canvas, mediaEl, frameW, frameH);
         if (!geom.rect.width || !geom.rect.height) return;
-        canvas.width = Math.round(geom.rect.width);
-        canvas.height = Math.round(geom.rect.height);
         const ctx = canvas.getContext("2d");
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (clearCanvas) {
+          canvas.width = Math.round(geom.rect.width);
+          canvas.height = Math.round(geom.rect.height);
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
 
         if (roi && roi.length === 4) {
           const zx = geom.offsetX + roi[0] * geom.drawW;
@@ -2859,17 +2909,7 @@
         if (!inspectorState.videoMode || !inspectorState.analysis) return;
         const t = inspectorVideo.currentTime;
         updatePlayhead(t);
-        const points = inspectorState.analysis.timeline || [];
-        let best = null, bestDelta = 0.75;
-        for (const p of points) {
-          const delta = Math.abs(Number(p.t) - t);
-          if (delta <= bestDelta) { bestDelta = delta; best = p; }
-        }
-        const dets = best ? best.detections : [];
-        drawOverlayBoxes(inspectorCanvas, inspectorVideo, dets, inspectorState.analysis.width, inspectorState.analysis.height);
-        inspectorStageBadge.textContent = dets.length
-          ? `Playing @ ${formatTime(t)} • ${dets.length} detection(s)`
-          : `Playing @ ${formatTime(t)}`;
+        renderInspectorVideoOverlay(t);
       });
 
       async function setVideoPlaybackMode(enableVideo) {
@@ -2992,11 +3032,19 @@
       }
 
       async function loadInspectorReport(incidentId) {
+        const reqSeq = ++inspectorState.reportReqSeq;
+        const isStillCurrent = () =>
+          inspectorDialog.open &&
+          inspectorState.incident &&
+          inspectorState.incident.id === incidentId &&
+          inspectorState.reportReqSeq === reqSeq;
+
         inspectorReport.replaceChildren();
         if (!incidentId) { inspectorReport.textContent = "No incident selected for report."; return; }
         inspectorReport.textContent = "Loading Ollama report…";
         try {
           const rep = await (await request(`/api/v1/incidents/${encodeURIComponent(incidentId)}/report`)).json();
+          if (!isStillCurrent()) return;
           inspectorReport.replaceChildren();
           if (rep.status === "ready" && rep.content) {
             const parsed = JSON.parse(rep.content);
@@ -3031,21 +3079,31 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ language: reportLangSelect.value })
               });
+              let finished = false;
               for (let i = 0; i < 60; i += 1) {
                 await new Promise(r => setTimeout(r, 2000));
+                if (!isStillCurrent()) return;
                 const latest = await (await request(`/api/v1/incidents/${encodeURIComponent(incidentId)}/report`)).json();
+                if (!isStillCurrent()) return;
                 if (latest.status === "ready" || latest.status === "failed") {
+                  finished = true;
                   await loadInspectorReport(incidentId);
                   return;
                 }
               }
+              if (!finished && isStillCurrent()) {
+                regenBtn.disabled = false;
+                regenBtn.textContent = "Still generating — click to check";
+              }
             } catch (err) {
-              inspectorReport.textContent = `Retry failed: ${err.message}`;
+              if (isStillCurrent()) inspectorReport.textContent = `Retry failed: ${err.message}`;
             }
           });
           inspectorReport.append(regenBtn);
         } catch {
-          inspectorReport.textContent = "No Ollama report generated for this incident (enable GENAI_ENABLED=true).";
+          if (isStillCurrent()) {
+            inspectorReport.textContent = "No Ollama report generated for this incident (enable GENAI_ENABLED=true).";
+          }
         }
       }
 
@@ -3104,7 +3162,8 @@
         cleanupInspectorMedia();
         inspectorState = {
           analysis: null, incident: focusIncident, duration: 0, currentTime: 0,
-          videoMode: false, heatmapOn: false, frameBlobUrl: null, videoBlobUrl: null, frameReqSeq: 0
+          videoMode: false, heatmapOn: false, frameBlobUrl: null, videoBlobUrl: null,
+          frameReqSeq: 0, reportReqSeq: inspectorState.reportReqSeq + 1
         };
         inspectorTitle.textContent = "Loading video analysis…";
         inspectorStageBadge.textContent = "Loading…";
@@ -3169,7 +3228,8 @@
         cleanupInspectorMedia();
         inspectorState = {
           analysis: null, incident, duration: 0, currentTime: 0,
-          videoMode: false, heatmapOn: false, frameBlobUrl: null, videoBlobUrl: null, frameReqSeq: 0
+          videoMode: false, heatmapOn: false, frameBlobUrl: null, videoBlobUrl: null,
+          frameReqSeq: 0, reportReqSeq: inspectorState.reportReqSeq + 1
         };
         inspectorTitle.textContent = `Incident Details: ${incident.camera_id}`;
         inspectorScrubber.hidden = true;
@@ -3500,6 +3560,8 @@
       window.addEventListener("pagehide", () => {
         if (liveStream) for (const track of liveStream.getTracks()) track.stop();
         if (sseController) sseController.abort();
+        clearBlobSet(incidentBlobUrls);
+        clearBlobSet(streamBlobUrls);
       });
 
       /* ===================== BACKGROUND IP / RTSP STREAMS ===================== */
@@ -3512,6 +3574,7 @@
         try {
           const streams = await (await request("/api/v1/streams")).json();
           navBadgeStreams.textContent = String(streams.length);
+          clearBlobSet(streamBlobUrls);
           streamsGrid.replaceChildren();
           if (!streams.length) {
             const p = document.createElement("div");
@@ -3531,7 +3594,7 @@
               snap.append(img);
               request(`/api/v1/streams/${encodeURIComponent(st.stream_id)}/snapshot`)
                 .then(r => r.blob())
-                .then(b => { img.src = trackBlobUrl(URL.createObjectURL(b)); })
+                .then(b => { img.src = trackStreamBlob(URL.createObjectURL(b)); })
                 .catch(() => { snap.textContent = "Waiting for frame…"; });
             } else {
               snap.textContent = st.error || `Status: ${st.status}…`;
@@ -3782,10 +3845,18 @@
         } catch {}
       }
 
-      document.querySelectorAll(".periodic-btn").forEach(btn => {
+      const periodicBtns = [...document.querySelectorAll(".periodic-btn")];
+      const periodicLangSelect = document.querySelector("#periodic-lang");
+      let periodicBusy = false;
+
+      periodicBtns.forEach(btn => {
         btn.addEventListener("click", async () => {
+          if (periodicBusy) return;
+          periodicBusy = true;
+          periodicBtns.forEach(b => { b.disabled = true; });
+          periodicLangSelect.disabled = true;
           const hours = Number(btn.dataset.hours) || 24;
-          const lang = document.querySelector("#periodic-lang").value || "en";
+          const lang = periodicLangSelect.value || "en";
           const end = new Date();
           const start = new Date(end.getTime() - hours * 3600 * 1000);
           const wrap = document.querySelector("#periodic-progress-wrap");
@@ -3794,27 +3865,35 @@
           wrap.hidden = false;
           prog.removeAttribute("value");
           stat.textContent = `Generating Ollama report (${lang.toUpperCase()}) for the last ${hours} hours…`;
-          btn.disabled = true;
           try {
             const created = await (await request("/api/v1/reports/periodic", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ period_start: start.toISOString(), period_end: end.toISOString(), language: lang })
             })).json();
+            let completed = false;
             for (let i = 0; i < 60; i += 1) {
               await new Promise(r => setTimeout(r, 2000));
               const rep = await (await request(`/api/v1/reports/periodic/${encodeURIComponent(created.report_id)}`)).json();
               if (rep.status === "ready" || rep.status === "failed") {
+                completed = true;
                 prog.max = 100; prog.value = 100;
                 stat.textContent = rep.status === "ready" ? "Periodic report ready!" : `Failed: ${rep.error}`;
                 break;
               }
             }
+            if (!completed) {
+              prog.max = 100; prog.value = 100;
+              stat.textContent = "Still generating in background with Ollama — click Refresh in a moment to view it.";
+            }
             await loadAnalyticsAndReports();
           } catch (error) {
+            prog.max = 100; prog.value = 100;
             stat.textContent = `Error: ${error.message}`;
           } finally {
-            btn.disabled = false;
+            periodicBusy = false;
+            periodicBtns.forEach(b => { b.disabled = false; });
+            periodicLangSelect.disabled = false;
           }
         });
       });
@@ -3824,7 +3903,9 @@
       const assistantForm = document.querySelector("#assistant-form");
       const assistantInput = document.querySelector("#assistant-input");
       const assistantSubmit = document.querySelector("#assistant-submit");
+      const assistantSampleBtns = [...document.querySelectorAll(".assistant-sample")];
       let chatHistory = [];
+      let assistantBusy = false;
 
       function appendChatBubble(role, text, extra = null) {
         const bubble = document.createElement("div");
@@ -3876,7 +3957,11 @@
       }
 
       async function askSafetyAssistant(question) {
+        if (assistantBusy) return;
+        assistantBusy = true;
         assistantSubmit.disabled = true;
+        assistantInput.disabled = true;
+        assistantSampleBtns.forEach(btn => { btn.disabled = true; });
         appendChatBubble("user", question);
         const thinking = appendChatBubble("assistant", "Thinking with Ollama + BM25 RAG…");
         try {
@@ -3893,19 +3978,22 @@
         } catch (error) {
           thinking.textContent = `Error: ${error.message}`;
         } finally {
+          assistantBusy = false;
           assistantSubmit.disabled = false;
+          assistantInput.disabled = false;
+          assistantSampleBtns.forEach(btn => { btn.disabled = false; });
         }
       }
 
       assistantForm.addEventListener("submit", event => {
         event.preventDefault();
         const q = assistantInput.value.trim();
-        if (q) {
+        if (q && !assistantBusy) {
           assistantInput.value = "";
           askSafetyAssistant(q);
         }
       });
-      document.querySelectorAll(".assistant-sample").forEach(btn => {
+      assistantSampleBtns.forEach(btn => {
         btn.addEventListener("click", () => askSafetyAssistant(btn.textContent));
       });
       document.querySelector("#assistant-clear").addEventListener("click", () => {

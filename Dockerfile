@@ -11,12 +11,14 @@ RUN apt-get update \
 
 RUN pip install --no-cache-dir --retries 10 --timeout 120 --index-url https://download.pytorch.org/whl/cpu torch torchvision
 
-COPY pyproject.toml README.md ./
+COPY pyproject.toml ./
 RUN mkdir -p app \
+    && printf '# build placeholder\n' > README.md \
     && pip install --no-cache-dir --retries 10 --timeout 120 ".[genai]" \
     && pip uninstall -y opencv-python fire-smoke-detection \
     && pip install --no-cache-dir --retries 10 --timeout 120 --force-reinstall --no-deps "opencv-python-headless>=4.10,<5.0"
 
+COPY README.md ./
 COPY app ./app
 COPY docs ./docs
 COPY scripts ./scripts

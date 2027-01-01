@@ -1,5 +1,5 @@
 {
-  "name": "Fire smoke incident alert",
+  "name": "Fire smoke incident alert (Telegram)",
   "nodes": [
     {
       "parameters": {
@@ -12,48 +12,160 @@
       "name": "Receive confirmed incident",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [240, 300],
+      "position": [220, 300],
       "webhookId": "f47a32dc-9a9f-45bf-94fb-8d0b1c1396a2"
     },
     {
       "parameters": {
-        "jsCode": "const event = $json.body ?? $json;\nconst detections = event.detections ?? [];\nconst summary = detections.map((d) => `${d.label}: ${(d.confidence * 100).toFixed(1)}%`).join(', ');\nreturn [{ json: {\n  subject: `[${event.decision?.status ?? 'candidate'}] Fire/smoke event ${event.event_id}`,\n  message: `Confirmed fire/smoke candidate detected.\\n\\nCamera: ${event.camera_id}\\nOccurred at: ${event.occurred_at}\\nDetections: ${summary}\\nConfirmed frames: ${event.decision?.positive_frames}/${event.decision?.window_frames}\\nEvidence: ${event.evidence_url ?? 'not available'}\\n\\nExperimental notification only; not a certified alarm.`,\n  event_id: event.event_id\n} }];"
+        "jsCode": "const event = $json.body ?? $json;\nconst detections = Array.isArray(event.detections) ? event.detections : [];\nconst summary = detections.length\n  ? detections.map((d) => `${String(d.label).toUpperCase()}: ${(Number(d.confidence) * 100).toFixed(1)}%`).join(', ')\n  : 'unknown';\nconst eventId = String(event.event_id ?? '');\nconst pos = event.decision?.positive_frames ?? '?';\nconst win = event.decision?.window_frames ?? '?';\nconst evidenceUrl = event.evidence_url ?? `http://localhost:8000/api/v1/incidents/${encodeURIComponent(eventId)}/evidence`;\nconst caption = [\n  'Fire/smoke candidate confirmed (n8n alert)',\n  `Camera: ${event.camera_id ?? 'unknown'}`,\n  `Occurred at: ${event.occurred_at ?? 'unknown'}`,\n  `Detections: ${summary}`,\n  `Confirmed frames: ${pos}/${win}`,\n  `Evidence: ${evidenceUrl}`,\n  'Not a certified fire alarm.'\n].join('\\n').slice(0, 1024);\nreturn [{\n  json: {\n    event_id: eventId,\n    camera_id: event.camera_id ?? 'unknown',\n    caption,\n    evidence_url: evidenceUrl,\n    internal_evidence_url: `http://api:8000/api/v1/incidents/${encodeURIComponent(eventId)}/evidence`\n  }\n}];"
       },
       "id": "1c15f09e-b2be-4c21-95fd-910a3c7f1bc2",
-      "name": "Build alert email",
+      "name": "Build Telegram alert",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [480, 300]
+      "position": [460, 300]
     },
     {
       "parameters": {
-        "fromEmail": "fire-detection@example.invalid",
-        "toEmail": "chakriaymanjikoko@gmail.com",
-        "subject": "={{ $json.subject }}",
-        "emailFormat": "text",
-        "text": "={{ $json.message }}",
+        "method": "GET",
+        "url": "={{ $json.internal_evidence_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "id": "3c7d8b51-5d91-4b90-89cc-43b9f16c9d11",
+      "name": "Fetch annotated evidence",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 300],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "has-evidence-binary",
+              "leftValue": "={{ Boolean($binary && $binary.data) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
         "options": {}
       },
-      "id": "1dfe8446-51b0-43db-a32f-c57cce878eaf",
-      "name": "Send urgent email",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 2.1,
-      "position": [720, 300]
+      "id": "5f6a1204-8b1e-4821-b44e-1b9a2a67c022",
+      "name": "Has evidence photo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [940, 300]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendPhoto",
+        "chatId": "REPLACE_WITH_TELEGRAM_CHAT_ID",
+        "binaryData": true,
+        "binaryPropertyName": "data",
+        "additionalFields": {
+          "caption": "={{ $('Build Telegram alert').item.json.caption }}"
+        }
+      },
+      "id": "7a8b4e10-91cd-45de-a123-7e6f5c4b3a01",
+      "name": "Send Telegram photo",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1200, 200]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "REPLACE_WITH_TELEGRAM_CHAT_ID",
+        "text": "={{ $('Build Telegram alert').item.json.caption }}",
+        "additionalFields": {}
+      },
+      "id": "9b1c6d20-44ef-48aa-b234-8f7e6d5c4b02",
+      "name": "Send Telegram text",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1200, 420]
     }
   ],
   "connections": {
     "Receive confirmed incident": {
-      "main": [[{"node": "Build alert email", "type": "main", "index": 0}]]
+      "main": [
+        [
+          {
+            "node": "Build Telegram alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
-    "Build alert email": {
-      "main": [[{"node": "Send urgent email", "type": "main", "index": 0}]]
+    "Build Telegram alert": {
+      "main": [
+        [
+          {
+            "node": "Fetch annotated evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch annotated evidence": {
+      "main": [
+        [
+          {
+            "node": "Has evidence photo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has evidence photo?": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram photo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Telegram text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
   "settings": {
     "executionOrder": "v1"
   },
-  "versionId": "c4541001-18a0-4bfc-a0f6-2a853ea18f11",
+  "versionId": "d84c9120-7f4e-4c9a-9e12-5a3b6c7d8e9f",
   "meta": {
     "templateCredsSetupCompleted": false
   },

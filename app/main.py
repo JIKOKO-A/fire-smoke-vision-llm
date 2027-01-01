@@ -1245,4 +1245,12 @@ def get_periodic_report(report_id: str, request: Request) -> dict:
     return report
 
 
+@app.get("/", include_in_schema=False)
+def serve_dashboard() -> FileResponse:
+    return FileResponse(
+        Path(__file__).parent / "static" / "index.html",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="dashboard")
